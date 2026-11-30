@@ -55,4 +55,5 @@ The phone reaches the laptop over Wi-Fi, so every address it uses must be the la
    ```
 
 3. Allow incoming connections on ports 5173 (the app) and 9000 (photo storage) through the laptop's firewall.
-4. Restart the backend. Then, on the phone, open `http://<LAN-IP>:5173`.
+4. Rerun `uv run python -m app.setup_bucket` in `backend/`. Photo storage only accepts uploads from `ALLOWED_ORIGINS`, and it read them when it last ran.
+5. Restart the backend. Then, on the phone, open `http://<LAN-IP>:5173`.

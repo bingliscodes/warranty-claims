@@ -3,6 +3,10 @@ import { isValidVin, vinCheckDigitValid } from "../lib/vin";
 // Splits an uppercased line into tokens on any run of characters that aren't A–Z or 0–9.
 const TOKEN_SEPARATOR = /[^A-Z0-9]+/;
 
+// The most pieces the gluing try joins. A real VIN split by OCR comes in 2 or 3 pieces, while
+// junk read from a noisy photo glues into fakes that pass the check digit by chance (design §8).
+const MAX_GLUED_PIECES = 4;
+
 // A number with thousands commas ("45,210") or a plain run of digits ("1599").
 const NUMBER = /\d{1,3}(?:,\d{3})+|\d+/g;
 
@@ -24,7 +28,7 @@ export function extractVin(text: string): string | null {
   for (const tokens of lines) {
     for (let i = 0; i < tokens.length; i++) {
       let join = "";
-      for (let j = i; j < tokens.length; j++) {
+      for (let j = i; j < tokens.length && j < i + MAX_GLUED_PIECES; j++) {
         join += tokens[j];
         if (join.length === 17 && vinCheckDigitValid(join)) return join;
         if (join.length >= 17) break;

@@ -89,3 +89,19 @@ test("picking again after a reload keeps the photo's place and description", asy
     needsRepick: false,
   });
 });
+
+// OCR and the VIN lookup answer seconds later (design §8). A value the tech typed meanwhile must
+// win, so the fill has to read the draft as it is now, not as it was when the fill was set up.
+test("fillEmptyFields fills only blank fields, as they are right now", () => {
+  const { result } = renderHook(() => useIntakeDraft(7));
+  act(() => {
+    result.current.setField("vehicle_make", "Honda");
+    result.current.setField("vehicle_model", " ");
+    result.current.fillEmptyFields({ vehicle_make: "HONDA", vehicle_model: "Civic", vehicle_year: "2024" });
+  });
+  expect(result.current.draft.fields).toMatchObject({
+    vehicle_make: "Honda",
+    vehicle_model: "Civic",
+    vehicle_year: "2024",
+  });
+});

@@ -24,13 +24,20 @@ export function NavBar() {
   return (
     <header className="border-b">
       <TestModeBanner />
-      <nav className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2">
+      <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1 px-2 py-2 sm:gap-2 sm:px-4">
         {/* Links styled as buttons: Base UI's Button would add role="button" to them. */}
         <Link to="/" className={buttonVariants({ variant: "ghost" })}>
           Claims
         </Link>
-        <div className="ml-auto flex items-center gap-1">
-          <span className="px-2 text-sm text-muted-foreground">{me?.name}</span>
+        {/* Design §8: techs start a claim from here; reviewers don't file claims. */}
+        {me?.role === "tech" && (
+          <Link to="/intake" className={buttonVariants({ variant: "ghost" })}>
+            New claim
+          </Link>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {/* Hidden on a phone, where the bar is too narrow for it; Profile shows the name. */}
+          <span className="hidden px-2 text-sm text-muted-foreground sm:inline">{me?.name}</span>
           <Link to="/profile" className={buttonVariants({ variant: "ghost" })}>
             Profile
           </Link>

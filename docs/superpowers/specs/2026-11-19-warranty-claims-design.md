@@ -153,6 +153,22 @@ This follows the wireframe's two intake phases.
      - **Placeholder list** until the real one arrives: `Wheel RF`, `Wheel LF`, `Wheel LR`, `Wheel RR`.
    - The optional mileage photo with the mileage field.
 
+**Getting there:** a "New claim" link in the nav bar, shown only to techs (owner's decision, 2026-11-30). A reviewer who opens `/intake` is sent to the claims list. The claims list (Task 15) may add a button too.
+
+**The form** (2026-11-30):
+- **Searchable dropdowns use Base UI's own widgets** (owner's decision). The tech types into the field and the list filters below it.
+  - State and the damage labels use Base UI's Combobox, through shadcn's `combobox` component.
+  - The warranty company uses Base UI's Autocomplete: free text, with earlier names suggested. shadcn has no autocomplete component, so ours copies the combobox's styling.
+  - Rejected: Popover plus Command, the older pattern from shadcn's Radix version. It opens a separate search panel, and has no free-text mode for the company.
+- **My proposals, accepted by the owner:**
+  - Field errors appear after the first tap on Next, then update as the tech fixes them. Next also focuses the first bad field, so the phone scrolls to it.
+  - A disabled Submit lists what's still missing.
+  - A photo the phone can't open (for example, HEIC picked on a laptop) shows "Couldn't open that photo. Use a JPEG or PNG." iPhone Safari should convert HEIC to JPEG itself, because the file input accepts only JPEG and PNG.
+  - If the form options fail to load, step 2 shows an error with Retry: a damage photo can't get a label without them.
+  - The mileage photo can be removed. The VIN photo can't: it's required, and picking a new one replaces it.
+  - After a successful submit, the phone opens the claim's page.
+  - Damage photos picked together are listed in the order each one is ready (its thumbnail made), which may differ from the order picked. The export names photos by their description, so order only affects the list. Rejected: keeping the pick order, which would mean `addPhoto` adding a placeholder before the thumbnail.
+
 **Behavior**
 - **Uploads:**
   - Each original photo uploads straight to storage through a pre-signed URL as soon as it's picked.
@@ -167,6 +183,16 @@ This follows the wireframe's two intake phases.
   - The fields stay editable, and an OCR failure never blocks the tech.
   - **The app serves Tesseract.js's files itself, not a CDN** (owner's decision, 2026-11-25). OCR needs a worker script, an OCR engine and the English language data. By default the phone downloads them from the jsDelivr CDN on first use. Serving them from the app means no third-party code runs in the page, OCR works without internet access, and the files always match the installed Tesseract.js version. Production would want this anyway, so v1 starts with it.
   - **A script copies the files** from `node_modules` into `frontend/public/ocr/` (gitignored) before `npm run dev` and `npm run build` (my proposal, accepted by the owner on 2026-11-25). Vite serves `public/` in development and copies it into the build, so nginx serves the files in production. The language data comes from the `@tesseract.js-data/eng` npm package.
+  - **A check digit catches typos, not junk:** about 1 in 11 random strings pass it, so every extra candidate `extractVin` tries is another chance of a fake VIN.
+    - When OCR adds characters to a VIN, the last try slides a 17-character window along them, and a wrong window can pass by chance. A synthetic label drawn in one font did this in testing; the same label in another font read exactly. Left as is (owner's decision, 2026-11-30).
+    - **Gluing is capped at 4 pieces** (owner's decision, 2026-11-30). On a real photo of a windshield VIN plate, OCR read the dusty glass as about 1,000 junk words, and the gluing try built check-digit-valid fake VINs from 6 to 10 junk pieces in each of 4 reads. A real VIN split by OCR comes in 2 or 3 pieces. Rejected: filling only VINs the lookup recognizes, which makes OCR depend on vPIC being up.
+  - **Some plates can't be read, accepted for v1** (owner's decision, 2026-11-30). Tesseract read nothing from a windshield VIN plate's thin, light lettering on a grey plate, even cropped to the text line and cleaned up. The tech types the VIN, as with any OCR failure.
+  - **Barcode reading is part of v1** (owner's decision, 2026-11-30, first planned for after v1). On the iPhone, OCR read neither of two real VIN labels: the windshield plate above, and a door-jamb sticker whose VIN is printed sideways (turned upright, OCR still dropped or misread a character). Both labels carry a barcode of the VIN (a Data Matrix on the plate, a linear barcode on the sticker), and a barcode is read exactly or not at all.
+    - **The library is `zxing-wasm`, reader only** (owner's decision, 2026-11-30). It reads linear barcodes (Code 39, Code 128) and 2D codes (Data Matrix, QR). It's MIT licensed with no runtime dependencies, and its ~950 KB wasm file is served by the app like the OCR files. Rejected: `barcode-detector`, a wrapper over the same engine whose native path iPhone Safari lacks; `@zxing/library`, pure JavaScript but no longer actively developed, slower and weaker on photos.
+    - **Barcode first, OCR only if it finds no VIN** (owner's decision, 2026-11-30). The barcode text goes through the same VIN checks, allowing the leading `I` some import barcodes add. Rejected: running both at once, which always costs the OCR download and work.
+    - **The photo read shows a hint above the VIN field** (owner's idea; details my proposal, accepted, 2026-11-30): grey text, "Reading the VIN from the photo…" while it runs, then "Couldn't read the VIN from the photo. Type it below." if nothing was found. It shows only while the field is empty, and a new pick starts over. The mileage photo does the same. This replaces "OCR failures are silent" for the photo read; a failed VIN lookup stays silent.
+    - **Built as its own task after Task 14 is committed** (owner's decision, 2026-11-30), with its own iPhone check.
+  - **Open question for the end user:** do techs ever see VINs from outside North America? `extractVin`'s fourth step accepts a VIN-shaped string that fails the check digit, for those VINs, and that's how a close-up of the door sticker filled a VIN one character off. Every vehicle built for the US market since 1981 has a check digit, so if the answer is no, OCR should only fill VINs that pass it.
 - **VIN decoding:**
   - When a valid VIN is entered or read by OCR, the app looks up year, make and model through NHTSA vPIC and fills them in. They stay editable.
   - If the lookup fails, the fields stay blank for the tech to fill.

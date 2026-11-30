@@ -47,6 +47,25 @@ export function useIntakeDraft(userId: number) {
     setDraft((d) => ({ ...d, fields: { ...d.fields, [name]: value } }));
   }
 
+  /**
+   * Fills each given field, but only where the draft's value is blank (empty or only spaces)
+   * right now. OCR and the VIN lookup answer seconds after they start, and anything the tech
+   * typed meanwhile must win (design §8). So the check reads the latest draft, `d` inside
+   * setDraft, not `draft` from this render.
+   */
+  function fillEmptyFields(values: Partial<IntakeFields>) {
+    setDraft((d) => {
+      const fields = { ...d.fields };
+      for (const [name, value] of Object.entries(values) as [
+        keyof IntakeFields,
+        string,
+      ][]) {
+        if (fields[name].trim() === "") fields[name] = value;
+      }
+      return { ...d, fields };
+    });
+  }
+
   function setStep(step: 1 | 2) {
     setDraft((d) => ({ ...d, step }));
   }
@@ -139,6 +158,7 @@ export function useIntakeDraft(userId: number) {
   return {
     draft,
     setField,
+    fillEmptyFields,
     setStep,
     addPhoto,
     retryPhoto,

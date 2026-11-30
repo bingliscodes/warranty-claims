@@ -2079,10 +2079,28 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
 ### Task 14: Intake screens
 
 **Changed 2026-11-23 (design §8, §14):** damage descriptions are a searchable dropdown of `damage_labels`, not a text input, and warranty company suggestions come from `warranty_companies`, filtered on the phone. Both lists come from `GET /api/options`, which replaces `GET /api/warranty-companies`. When this task opens, its interfaces and tests change to match, and description values such as `Wheel.RF` become labels such as `Wheel RF`.
+- **Done when the task opened (2026-11-30):**
+  - `getOptions()` and `FormOptions` replace `warrantyCompanySuggestions`. The tests use `Wheel RF`, and the description placeholder is gone.
+  - **The phone rule follows design §7:** 10 digits, or 11 digits starting with 1, whose 1 is dropped. The plan's older text said 10 digits only.
+  - **Owner's decisions (design §8):** a "New claim" nav link for techs. Searchable dropdowns use Base UI's Combobox (State, damage labels) and Autocomplete (warranty company), not Popover plus Command. The form's smaller behaviors are recorded in design §8.
+  - **Built in five phases,** each adding its tests first and reviewed in the browser before the next: (1) the rules in `validate.ts`; (2) the step 1 form; (3) the VIN photo, OCR and the VIN lookup; (4) step 2 and Submit; (5) the iPhone check.
+- **Changed while building (2026-11-30).** `IntakePage.test.tsx` in the repo is the source of truth; the test block below is the plan's starting point.
+  - **Tests beyond the plan,** each shown failing first or mutation-checked:
+    - Next focuses the first bad field, then moves on once it's fixed.
+    - A VIN lookup that answers after the VIN changed fills nothing.
+    - Submit can't be tapped again while sending.
+    - A failed submit shows the server's reason and keeps the draft.
+    - A damage photo that can't be opened shows why, and the others are still added.
+  - **The reload test's photo is labelled `Wheel LF`, not `Hood`** (not a label). It finds the Description boxes by role, because Base UI's Combobox also renders a hidden input holding the same value.
+  - **Photos picked together are listed in the order each one is ready** (owner's decision, design §8).
+  - **The iPhone check (phase 5) passed,** with these changes:
+    - **README:** step 4 reruns `app.setup_bucket`. Photo storage's CORS rule only allowed `localhost`, so every upload from the phone was refused.
+    - **`extractVin` glues at most 4 pieces** (owner's decision, design §8). On a real windshield photo, gluing junk made fake VINs that passed the check digit.
+    - **OCR read neither of two real VIN labels,** so barcode reading and a "couldn't read" hint move into v1, as their own task after this one (owner's decisions, design §8).
 
 **Files:**
-- Create: `src/lib/usStates.ts`, `src/intake/validate.ts`, `src/intake/IntakePage.tsx`, `src/intake/CustomerVehicleStep.tsx`, `src/intake/PhotosStep.tsx`, `src/components/PhotoSlot.tsx`, `src/test/fixtures.ts`.
-- Modify: `src/api/client.ts`, `src/api/types.ts`, `src/App.tsx` (route `/intake`, techs only; reviewers are redirected to `/`).
+- Create: `src/lib/usStates.ts`, `src/intake/validate.ts`, `src/intake/IntakePage.tsx`, `src/intake/CustomerVehicleStep.tsx`, `src/intake/PhotosStep.tsx`, `src/components/PhotoSlot.tsx`, `src/components/ui/combobox.tsx` (shadcn), `src/components/ui/autocomplete.tsx`.
+- Modify: `src/api/client.ts`, `src/api/types.ts`, `src/App.tsx` (route `/intake`, techs only; reviewers are redirected to `/`), `src/components/NavBar.tsx` ("New claim", techs only), `src/intake/useIntakeDraft.ts` (`fillEmptyFields`), `src/test/fixtures.ts` (`filledDraft`), `src/test/setup.ts` (stubs `window.scrollTo`), `src/ocr/extract.ts` and `src/ocr/extract.test.ts` (the 4-piece gluing cap), and `README.md` (the iPhone section's bucket step).
 - Test: `src/intake/validate.test.ts`, `src/intake/IntakePage.test.tsx`.
 
 **Interfaces:**
@@ -2090,18 +2108,19 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
   - `useIntakeDraft`, `saveDraft`, `loadDraft` and `clearDraft` (Task 13).
   - `recognizeText`, `extractVin`, `extractMileage`, `normalizeVin` and `isValidVin` (Task 12).
   - `downscaleForOcr` (Task 13), `useMe` (Task 11).
-  - Backend routes `POST /api/claims` (Task 6), `GET /api/vin/{vin}/decode` (Task 10) and `GET /api/warranty-companies` (Task 6).
+  - Backend routes `POST /api/claims` (Task 6), `GET /api/vin/{vin}/decode` (Task 10) and `GET /api/options` (Task 6).
 - **Produces in types and client:**
   - `ClaimStatus = "submitted" | "approved" | "closed"`.
-  - `ClaimFormData`, `PhotoRef`, `ClaimCreate`, `UserBrief`, `ClaimDetail`, mirroring the backend schemas.
+  - `ClaimFormData`, `PhotoRef`, `ClaimCreate`, `UserBrief`, `ClaimDetail`, `FormOptions`, `VinDecode`, mirroring the backend schemas.
   - `createClaim(body: ClaimCreate): Promise<ClaimDetail>`.
-  - `decodeVin(vin: string): Promise<{ year: number | null; make: string | null; model: string | null }>`.
-  - `warrantyCompanySuggestions(q: string): Promise<string[]>`.
+  - `decodeVin(vin: string): Promise<VinDecode>`, where `VinDecode` is `{ year: number | null; make: string | null; model: string | null }`.
+  - `getOptions(): Promise<FormOptions>`, where `FormOptions` is `{ damage_labels: string[]; warranty_companies: string[] }`.
+- **Adds to `useIntakeDraft`:** `fillEmptyFields(values: Partial<IntakeFields>)`. It sets each given field only where the draft's current value is blank, reading the latest state, so OCR and the VIN lookup never overwrite what the tech typed meanwhile (design §8).
 - **Produces in `src/lib/usStates.ts`:** `US_STATES: { code: string; name: string }[]` (50 states plus DC) and `toStateCode(input: string): string | null`, which accepts the code or the full name in any case.
 - **Produces in `src/intake/validate.ts`:**
   - **`validateStep1(draft: IntakeDraft): Partial<Record<keyof IntakeFields | "vin_photo", string>>`.** Its rules mirror the backend:
     - Required fields are present. A missing one gets the message `Required`.
-    - The phone has 10 digits once non-digits are removed, and the ZIP has 5 digits.
+    - The phone has 10 digits once non-digits are removed, or 11 digits starting with 1 (design §7). The ZIP has 5 digits.
     - The year has 4 digits, from 1900 to the current year + 2.
     - `isValidVin(normalizeVin(vin))` holds, and `toStateCode` accepts the state.
     - An uploaded VIN photo exists.
@@ -2111,16 +2130,16 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
     - No photo is uploading or failed.
     - If mileage is typed, it's digits only and at most 2,000,000.
   - **`toClaimCreate(draft: IntakeDraft, timeZone: string): ClaimCreate`:**
-    - Phone becomes digits only, state becomes its code, year and mileage become numbers.
+    - Phone becomes its 10 digits (an 11-digit number loses its leading 1), state becomes its code, year and mileage become numbers, and the VIN goes through `normalizeVin`.
     - Blank optional fields become `null`.
     - Every uploaded photo becomes `{ key, kind, description, original_filename }`, where `description` is set only for damage photos (`null` otherwise).
 - **Produces `filledDraft(fields?: Partial<IntakeFields>, opts?: { withVinPhoto?: boolean }): IntakeDraft`** in `src/test/fixtures.ts`. It builds a valid step-1 draft:
   - Fields: Assurant; Jane Smith, `(608) 555-0134`, `100 Main St`, Cary, `NC`, `27519`; VIN `1M8GDM9AXKP042788`; 2024 Honda Civic.
-  - Photos: an uploaded VIN photo `uploads/7/vin.jpg` (`vin.jpg`) and an uploaded damage photo `uploads/7/d.jpg` (`d.jpg`) described `Wheel.RF`.
+  - Photos: an uploaded VIN photo `uploads/7/vin.jpg` (`vin.jpg`) and an uploaded damage photo `uploads/7/d.jpg` (`d.jpg`) described `Wheel RF`.
 - **Produces `IntakePage` at `/intake`.** It's built from shadcn `Card`, `Input`, `Label`, `Button`, `Alert` and `Badge`.
   - **Step 1, "Customer & vehicle":**
-    - **Warranty company:** a free-text input suggesting `warrantyCompanySuggestions` results.
-    - **Customer:** First name, Last name, Phone (`inputMode="tel"`), Address, City, State, ZIP (`inputMode="numeric"`). State is a searchable shadcn combobox (`Popover` plus `Command`) over `US_STATES`.
+    - **Warranty company:** a free-text Base UI Autocomplete, suggesting the `warranty_companies` that match what's typed.
+    - **Customer:** First name, Last name, Phone (`inputMode="tel"`), Address, City, State, ZIP (`inputMode="numeric"`). State is a shadcn `combobox` (Base UI Combobox) over `US_STATES`.
     - **Vehicle:**
       - A "VIN photo" slot comes first. On upload, it runs `recognizeText(await downscaleForOcr(file))` and `extractVin`, and fills the VIN field if it's empty.
       - The "VIN" input uses `autoCapitalize="characters"`.
@@ -2129,7 +2148,7 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
     - **Optional:** "Claim number" and "Contract number".
     - **"Next":** shows field errors, or moves to step 2.
   - **Step 2, "Photos":**
-    - **Damage photos:** the input accepts several files. Each card shows the thumbnail, a "Description" input (placeholder `e.g. Wheel.RF, PDR.LQP`), its status as a `Badge`, and Retry, "Pick again" (when `needsRepick`, calling `repickPhoto`) and Remove buttons.
+    - **Damage photos:** the input accepts several files. Each card shows the thumbnail, a "Description" combobox over `damage_labels`, its status as a `Badge`, and Retry, "Pick again" (when `needsRepick`, calling `repickPhoto`) and Remove buttons.
     - **Mileage:** an optional "Mileage photo" slot. OCR plus `extractMileage` fills the "Mileage" input if it's empty.
     - **"Back" and "Submit":**
       - Submit is disabled until `validateStep2` returns nothing, and while the claim is sending. Two submits at the same moment carry the same photo keys, so the second fails with a 500 on the unique storage key (found in Task 7).
@@ -2142,17 +2161,46 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
 
 ```ts
 // src/intake/validate.test.ts
-import { filledDraft } from "../test/fixtures";
 import { toStateCode } from "../lib/usStates";
+import { draftPhoto, filledDraft } from "../test/fixtures";
 import { toClaimCreate, validateStep1, validateStep2 } from "./validate";
 
 test("step 1 rules", () => {
   expect(validateStep1(filledDraft())).toEqual({});
-  const bad = filledDraft({ customer_zip: "2751", customer_phone: "608555013", vehicle_year: "26",
-                            customer_state: "Carolina", vin: "1M8GDM9AXKPO42788" });
-  expect(Object.keys(validateStep1(bad)).sort()).toEqual(
-    ["customer_phone", "customer_state", "customer_zip", "vehicle_year", "vin"]);
+  const bad = filledDraft({
+    customer_zip: "2751",
+    customer_phone: "608555013",
+    vehicle_year: "26",
+    customer_state: "Carolina",
+    vin: "1M8GDM9AXKPO42788",
+  });
+  expect(Object.keys(validateStep1(bad)).sort()).toEqual([
+    "customer_phone",
+    "customer_state",
+    "customer_zip",
+    "vehicle_year",
+    "vin",
+  ]);
+  expect(validateStep1(filledDraft({ customer_city: " " }))).toEqual({ customer_city: "Required" });
   expect(validateStep1(filledDraft({}, { withVinPhoto: false }))).toHaveProperty("vin_photo");
+});
+
+// toClaimCreate sends normalizeVin(vin), so step 1 must judge that, not the raw text.
+test("a VIN typed in lowercase with a stray space passes", () => {
+  expect(validateStep1(filledDraft({ vin: "1m8gdm9axkp042788 " }))).toEqual({});
+});
+
+// Design §7: iPhone autofill's "+1 (608) 555-0134" is accepted. Only a leading 1 is a country code.
+test.each([
+  ["+1 (608) 555-0134", true],
+  ["2 (608) 555-0134", false],
+])("phone %s is accepted: %s", (phone, accepted) => {
+  expect("customer_phone" in validateStep1(filledDraft({ customer_phone: phone }))).toBe(!accepted);
+});
+
+// The backend allows 1900 to next year's models plus one (ClaimFormData._plausible_year).
+test.each(["1899", String(new Date().getFullYear() + 3)])("year %s is out of range", (year) => {
+  expect(validateStep1(filledDraft({ vehicle_year: year }))).toHaveProperty("vehicle_year");
 });
 
 test("state accepts a code or a name", () => {
@@ -2168,13 +2216,50 @@ test("step 2 needs an uploaded, described damage photo", () => {
   expect(validateStep2(draft)).not.toEqual([]);
 });
 
+// toClaimCreate sends only uploaded photos. If Submit were allowed now, this second damage photo
+// would be left out of the claim without a word, and the server would accept the claim anyway.
+test.each([
+  ["uploading", "Wait for photos to finish uploading"],
+  ["failed", "Retry, pick again, or remove the photos that failed"],
+] as const)("step 2 blocks Submit while a photo is %s", (status, message) => {
+  const draft = filledDraft();
+  draft.photos.push(draftPhoto({ localId: "e", status, key: null }));
+  expect(validateStep2(draft)).toEqual([message]);
+});
+
 test("payload mapping", () => {
-  const payload = toClaimCreate(filledDraft({ customer_phone: "(608) 555-0134", customer_state: "North Carolina" }), "America/Chicago");
-  expect(payload).toMatchObject({ vin: "1M8GDM9AXKP042788", submission_tz: "America/Chicago", claim_number: null,
-    form_data: { customer_phone: "6085550134", customer_state: "NC", vehicle_year: 2024, mileage: null, contract_number: null } });
+  const draft = filledDraft({
+    customer_phone: "+1 (608) 555-0134",
+    customer_state: "North Carolina",
+    vin: "1m8gdm9axkp042788 ",
+  });
+  const payload = toClaimCreate(draft, "America/Chicago");
+  expect(payload).toMatchObject({
+    vin: "1M8GDM9AXKP042788",
+    submission_tz: "America/Chicago",
+    claim_number: null,
+    form_data: {
+      customer_phone: "6085550134",
+      customer_state: "NC",
+      vehicle_year: 2024,
+      mileage: null,
+      contract_number: null,
+    },
+  });
   expect(payload.photos).toEqual([
     { key: "uploads/7/vin.jpg", kind: "vin", description: null, original_filename: "vin.jpg" },
-    { key: "uploads/7/d.jpg", kind: "damage", description: "Wheel.RF", original_filename: "d.jpg" }]);
+    { key: "uploads/7/d.jpg", kind: "damage", description: "Wheel RF", original_filename: "d.jpg" },
+  ]);
+});
+
+// A typed optional value must reach the payload. If it became null, the claim would still
+// submit, and the mileage or number would be lost without anyone noticing.
+test("typed optional values are sent", () => {
+  const draft = filledDraft({ mileage: "45210", contract_number: "C-1", claim_number: "CL-9" });
+  expect(toClaimCreate(draft, "America/Chicago")).toMatchObject({
+    claim_number: "CL-9",
+    form_data: { mileage: 45210, contract_number: "C-1" },
+  });
 });
 ```
 
@@ -2189,7 +2274,8 @@ import { loadDraft, saveDraft } from "./draft";
 import IntakePage from "./IntakePage";
 
 vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()),
-  getMe: vi.fn(), createClaim: vi.fn(), decodeVin: vi.fn(), warrantyCompanySuggestions: vi.fn(async () => []) }));
+  getMe: vi.fn(), createClaim: vi.fn(), decodeVin: vi.fn(),
+  getOptions: vi.fn(async () => ({ damage_labels: ["Wheel RF", "Wheel LF", "Wheel LR", "Wheel RR"], warranty_companies: ["Assurant"] })) }));
 vi.mock("../ocr/tesseract", () => ({ recognizeText: vi.fn() }));
 vi.mock("../photos/image", () => ({ makeThumbnail: vi.fn(async () => "data:thumb"), downscaleForOcr: vi.fn(async (f: Blob) => f) }));
 vi.mock("../photos/upload", async (orig) => ({ ...(await orig<typeof import("../photos/upload")>()), uploadPhoto: vi.fn() }));
@@ -2256,7 +2342,7 @@ test("restores step 2 with photos after a reload", async () => {
                       description: "Hood", thumbnail: "data:z", originalFilename: "z.jpg" });
   saveDraft(7, draft);
   renderIntake();
-  expect(await screen.findByDisplayValue("Wheel.RF")).toBeInTheDocument();
+  expect(await screen.findByDisplayValue("Wheel RF")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /pick again/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /submit/i })).toBeDisabled();
 });
@@ -2284,7 +2370,7 @@ Expected: all pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add frontend/src
+git add frontend/src README.md docs/superpowers
 git commit -m "feat: two-step iPhone intake with OCR and VIN prefill"
 ```
 

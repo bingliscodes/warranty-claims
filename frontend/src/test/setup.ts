@@ -27,6 +27,8 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
+// jsdom has window.scrollTo but only logs "Not implemented". The intake steps scroll to the top.
+window.scrollTo = () => {};
 
 afterEach(() => {
   cleanup();

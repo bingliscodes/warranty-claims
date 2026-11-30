@@ -1,4 +1,12 @@
-import type { Me, Role, UploadTicket } from "./types";
+import type {
+  ClaimCreate,
+  ClaimDetail,
+  FormOptions,
+  Me,
+  Role,
+  UploadTicket,
+  VinDecode,
+} from "./types";
 
 /** A non-2xx answer from the backend. `detail` is the `detail` field of FastAPI's error body. */
 export class ApiError extends Error {
@@ -88,4 +96,19 @@ export function requestUpload(body: {
   filename: string;
 }): Promise<UploadTicket> {
   return apiFetch<UploadTicket>("/api/uploads", { method: "POST", json: body });
+}
+
+// Intake (Task 6's /api/claims and /api/options, Task 10's VIN lookup).
+
+export function createClaim(body: ClaimCreate): Promise<ClaimDetail> {
+  return apiFetch<ClaimDetail>("/api/claims", { method: "POST", json: body });
+}
+
+/** `vin` must already be normalized: the route answers 422 to anything else (design §8). */
+export function decodeVin(vin: string): Promise<VinDecode> {
+  return apiFetch<VinDecode>(`/api/vin/${encodeURIComponent(vin)}/decode`);
+}
+
+export function getOptions(): Promise<FormOptions> {
+  return apiFetch<FormOptions>("/api/options");
 }

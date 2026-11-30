@@ -19,3 +19,75 @@ export interface UploadTicket {
   url: string;
   fields: Record<string, string>;
 }
+
+// Claims (Task 6's POST /api/claims and the claim it answers with).
+
+export type ClaimStatus = "submitted" | "approved" | "closed";
+
+/** The fields stored in the claim's `form_data` (design §7). */
+export interface ClaimFormData {
+  customer_phone: string;
+  customer_address: string;
+  customer_city: string;
+  customer_state: string;
+  customer_zip: string;
+  vehicle_year: number;
+  vehicle_make: string;
+  vehicle_model: string;
+  mileage: number | null;
+  contract_number: string | null;
+}
+
+/** A photo the phone already uploaded. Only damage photos carry a description. */
+export interface PhotoRef {
+  key: string;
+  kind: PhotoKind;
+  description: string | null;
+  original_filename: string | null;
+}
+
+export interface ClaimCreate {
+  warranty_company: string;
+  customer_first_name: string;
+  customer_last_name: string;
+  vin: string;
+  claim_number: string | null;
+  submission_tz: string;
+  form_data: ClaimFormData;
+  photos: PhotoRef[];
+}
+
+export interface UserBrief {
+  id: number;
+  name: string;
+  role: Role;
+}
+
+export interface ClaimDetail {
+  id: number;
+  status: ClaimStatus;
+  created_at: string;
+  updated_at: string;
+  warranty_company: string;
+  customer_first_name: string;
+  customer_last_name: string;
+  vin: string;
+  claim_number: string | null;
+  owner: UserBrief;
+  unread: boolean;
+  form_data: ClaimFormData;
+  submission_tz: string;
+}
+
+/** The intake form's lists (GET /api/options). The phone filters the company names itself. */
+export interface FormOptions {
+  damage_labels: string[];
+  warranty_companies: string[];
+}
+
+/** Task 10's VIN lookup. An unknown VIN comes back with all three null. */
+export interface VinDecode {
+  year: number | null;
+  make: string | null;
+  model: string | null;
+}
