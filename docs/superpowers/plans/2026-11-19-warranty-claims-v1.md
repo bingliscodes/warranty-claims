@@ -1800,9 +1800,11 @@ git commit -m "feat: VIN and mileage extraction from OCR text"
 ### Task 13: Intake draft and photo upload pipeline
 
 **Changed 2026-11-23 (design §8, §14):** damage descriptions are a searchable dropdown of `damage_labels`, not a text input, and warranty company suggestions come from `warranty_companies`, filtered on the phone. Both lists come from `GET /api/options`, which replaces `GET /api/warranty-companies`. When this task opens, its interfaces and tests change to match, and description values such as `Wheel.RF` become labels such as `Wheel RF`.
+- **Done when the task opened (2026-11-25):** this task doesn't call `GET /api/options` (Task 14 does). Test descriptions use `Wheel RF`, and `description` stays a string, `""` until a label is picked.
+- **Moved to Tasks 14 and 16:** disabling Submit and Add photos while they send (see those tasks).
 
 **Files:**
-- Create: `src/intake/draft.ts`, `src/intake/useIntakeDraft.ts`, `src/photos/image.ts`, `src/photos/upload.ts`.
+- Create: `src/intake/draft.ts`, `src/intake/useIntakeDraft.ts`, `src/photos/image.ts`, `src/photos/upload.ts`, `src/test/fixtures.ts` (`draftPhoto`; Task 14 adds `filledDraft`).
 - Modify: `src/api/client.ts` (`requestUpload`) and `src/api/types.ts`.
 - Test: `src/intake/draft.test.ts`, `src/photos/upload.test.ts`, `src/intake/useIntakeDraft.test.tsx`.
 
@@ -1836,7 +1838,7 @@ git commit -m "feat: VIN and mileage extraction from OCR text"
   - `draftKey(userId: number): string`, which returns `warranty.intakeDraft.v1.user-${userId}`.
   - `loadDraft(userId: number): IntakeDraft | null`:
     - Returns `null` when the draft is missing, unparsable or the wrong version, and removes a bad entry.
-    - Photos still `uploading` come back as `failed` with `needsRepick: true`.
+    - Every photo without a key, still `uploading` or already `failed`, comes back as `failed` with `needsRepick: true`, because a reload loses the picked files (design §8, owner's decision, 2026-11-25).
   - `saveDraft(userId: number, draft: IntakeDraft): void`: swallows storage errors.
   - `clearDraft(userId: number): void`.
   - `newLocalId(): string`: a counter plus the time plus `Math.random`.
@@ -1845,16 +1847,33 @@ git commit -m "feat: VIN and mileage extraction from OCR text"
   - `setField(name: keyof IntakeFields, value: string)` and `setStep(step: 1 | 2)`
   - `addPhoto(file: File, kind: PhotoKind): Promise<DraftPhoto>`: makes the thumbnail, adds the photo as `uploading`, then marks it `uploaded` with its key or `failed`. A new `vin` or `mileage` photo replaces the existing one of that kind.
   - `retryPhoto(localId: string): Promise<void>`: does nothing when the `File` is gone after a reload, because the UI asks the tech to pick again.
+  - `repickPhoto(localId: string, file: File): Promise<void>`: "Pick again". The new file takes over the photo's slot, keeping its `localId`, place and description, then uploads (design §8, owner's decision, 2026-11-25).
   - `removePhoto(localId: string)`, `setDescription(localId: string, text: string)` and `reset()`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-// src/intake/draft.test.ts
-import { clearDraft, draftKey, emptyDraft, loadDraft, saveDraft, type DraftPhoto } from "./draft";
+// src/test/fixtures.ts
+import type { DraftPhoto } from "../intake/draft";
 
-const photo = (over: Partial<DraftPhoto>): DraftPhoto => ({ localId: "a", kind: "damage", status: "uploaded",
-  key: "uploads/7/a.jpg", description: "Wheel.RF", thumbnail: "data:a", originalFilename: "a.jpg", needsRepick: false, ...over });
+/** An uploaded damage photo, as a draft holds it. `over` replaces any of its fields. */
+export const draftPhoto = (over: Partial<DraftPhoto> = {}): DraftPhoto => ({
+  localId: "a",
+  kind: "damage",
+  status: "uploaded",
+  key: "uploads/7/a.jpg",
+  description: "Wheel RF",
+  thumbnail: "data:a",
+  originalFilename: "a.jpg",
+  needsRepick: false,
+  ...over,
+});
+```
+
+```ts
+// src/intake/draft.test.ts
+import { draftPhoto as photo } from "../test/fixtures";
+import { clearDraft, draftKey, emptyDraft, loadDraft, saveDraft } from "./draft";
 
 test("round-trips per user", () => {
   const draft = { ...emptyDraft(), step: 2 as const };
@@ -1866,21 +1885,35 @@ test("round-trips per user", () => {
   expect(loadDraft(7)).toBeNull();
 });
 
-test("a corrupted draft is discarded", () => {
-  localStorage.setItem(draftKey(7), "{not json");
+test.each([
+  ["JSON that won't parse", "{not json"],
+  ["another version", JSON.stringify({ ...emptyDraft(), version: 2 })],
+  ["JSON null", "null"],
+])("a draft with %s is discarded", (_, saved) => {
+  localStorage.setItem(draftKey(7), saved);
   expect(loadDraft(7)).toBeNull();
   expect(localStorage.getItem(draftKey(7))).toBeNull();
 });
 
-test("a photo still uploading when the page reloaded comes back as failed", () => {
-  saveDraft(7, { ...emptyDraft(), photos: [photo({}), photo({ localId: "b", status: "uploading", key: null })] });
-  const [a, b] = loadDraft(7)!.photos;
-  expect(a.status).toBe("uploaded");
+test("after a reload, every photo without a key has to be picked again", () => {
+  saveDraft(7, {
+    ...emptyDraft(),
+    photos: [
+      photo({}),
+      photo({ localId: "b", status: "uploading", key: null }),
+      photo({ localId: "c", status: "failed", key: null }),
+    ],
+  });
+  const [a, b, c] = loadDraft(7)!.photos;
+  expect(a).toMatchObject({ status: "uploaded", needsRepick: false });
   expect(b).toMatchObject({ status: "failed", needsRepick: true, key: null });
+  expect(c).toMatchObject({ status: "failed", needsRepick: true, key: null });
 });
 
 test("full storage does not throw", () => {
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
   expect(() => saveDraft(7, emptyDraft())).not.toThrow();
 });
 ```
@@ -1889,14 +1922,20 @@ test("full storage does not throw", () => {
 // src/photos/upload.test.ts
 import { uploadPhoto, UnsupportedPhotoError } from "./upload";
 
-vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()), requestUpload: vi.fn() }));
+vi.mock("../api/client", async (orig) => ({
+  ...(await orig<typeof import("../api/client")>()),
+  requestUpload: vi.fn(),
+}));
 import { requestUpload } from "../api/client";
 
 const jpeg = new File(["jpeg"], "IMG_1.jpg", { type: "image/jpeg" });
 
 test("posts the fields, then the file, to the pre-signed URL", async () => {
-  vi.mocked(requestUpload).mockResolvedValue({ key: "uploads/7/x.jpg", url: "http://192.168.1.50:9000/warranty-photos",
-    fields: { key: "uploads/7/x.jpg", "Content-Type": "image/jpeg", policy: "p" } });
+  vi.mocked(requestUpload).mockResolvedValue({
+    key: "uploads/7/x.jpg",
+    url: "http://192.168.1.50:9000/warranty-photos",
+    fields: { key: "uploads/7/x.jpg", "Content-Type": "image/jpeg", policy: "p" },
+  });
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
   await expect(uploadPhoto(jpeg)).resolves.toBe("uploads/7/x.jpg");
   expect(requestUpload).toHaveBeenCalledWith({ content_type: "image/jpeg", filename: "IMG_1.jpg" });
@@ -1906,21 +1945,26 @@ test("posts the fields, then the file, to the pre-signed URL", async () => {
 });
 
 test("rejects HEIC before asking for a URL", async () => {
-  await expect(uploadPhoto(new File(["x"], "a.heic", { type: "image/heic" }))).rejects.toBeInstanceOf(UnsupportedPhotoError);
+  await expect(uploadPhoto(new File(["x"], "a.heic", { type: "image/heic" }))).rejects.toBeInstanceOf(
+    UnsupportedPhotoError,
+  );
   expect(requestUpload).not.toHaveBeenCalled();
 });
 
 test("a storage rejection fails the upload", async () => {
   vi.mocked(requestUpload).mockResolvedValue({ key: "k", url: "http://s3", fields: {} });
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("denied", { status: 403 }));
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("denied", { status: 403 }));
   await expect(uploadPhoto(jpeg)).rejects.toThrow();
+  // It got as far as storage: the rejection came from the 403, not from an earlier step.
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 ```
 
 ```tsx
 // src/intake/useIntakeDraft.test.tsx
-import { act, renderHook } from "@testing-library/react";
-import { loadDraft } from "./draft";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { draftPhoto } from "../test/fixtures";
+import { emptyDraft, loadDraft, saveDraft } from "./draft";
 import { useIntakeDraft } from "./useIntakeDraft";
 
 vi.mock("../photos/upload", () => ({ uploadPhoto: vi.fn() }));
@@ -1932,13 +1976,37 @@ const jpeg = (name = "a.jpg") => new File(["x"], name, { type: "image/jpeg" });
 test("uploads a photo and saves it in the draft", async () => {
   vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/a.jpg");
   const { result } = renderHook(() => useIntakeDraft(7));
-  await act(() => result.current.addPhoto(jpeg(), "damage"));
-  expect(result.current.draft.photos[0]).toMatchObject({ status: "uploaded", key: "uploads/7/a.jpg", thumbnail: "data:thumb" });
+  const added = await act(() => result.current.addPhoto(jpeg(), "damage"));
+  expect(added).toMatchObject({ status: "uploaded", key: "uploads/7/a.jpg" });
+  expect(result.current.draft.photos[0]).toMatchObject({
+    status: "uploaded",
+    key: "uploads/7/a.jpg",
+    thumbnail: "data:thumb",
+  });
   expect(loadDraft(7)!.photos[0].key).toBe("uploads/7/a.jpg");
 });
 
+test("a description picked during the upload survives it", async () => {
+  let finishUpload!: (key: string) => void;
+  vi.mocked(uploadPhoto).mockReturnValue(new Promise((resolve) => (finishUpload = resolve)));
+  const { result } = renderHook(() => useIntakeDraft(7));
+  let adding!: Promise<unknown>;
+  act(() => {
+    adding = result.current.addPhoto(jpeg(), "damage");
+  });
+  await waitFor(() => expect(result.current.draft.photos).toHaveLength(1));
+  act(() => result.current.setDescription(result.current.draft.photos[0].localId, "Wheel RF"));
+  await act(async () => {
+    finishUpload("uploads/7/a.jpg");
+    await adding;
+  });
+  expect(result.current.draft.photos[0]).toMatchObject({ status: "uploaded", description: "Wheel RF" });
+});
+
 test("a failed upload can be retried", async () => {
-  vi.mocked(uploadPhoto).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("uploads/7/a.jpg");
+  vi.mocked(uploadPhoto)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce("uploads/7/a.jpg");
   const { result } = renderHook(() => useIntakeDraft(7));
   await act(() => result.current.addPhoto(jpeg(), "damage"));
   expect(result.current.draft.photos[0].status).toBe("failed");
@@ -1946,12 +2014,44 @@ test("a failed upload can be retried", async () => {
   expect(result.current.draft.photos[0].status).toBe("uploaded");
 });
 
-test("a new VIN photo replaces the old one", async () => {
-  vi.mocked(uploadPhoto).mockResolvedValueOnce("uploads/7/1.jpg").mockResolvedValueOnce("uploads/7/2.jpg");
+test("a new VIN photo replaces only the old VIN photo", async () => {
+  vi.mocked(uploadPhoto)
+    .mockResolvedValueOnce("uploads/7/1.jpg")
+    .mockResolvedValueOnce("uploads/7/d.jpg")
+    .mockResolvedValueOnce("uploads/7/m.jpg")
+    .mockResolvedValueOnce("uploads/7/2.jpg");
   const { result } = renderHook(() => useIntakeDraft(7));
   await act(() => result.current.addPhoto(jpeg("1.jpg"), "vin"));
+  await act(() => result.current.addPhoto(jpeg("d.jpg"), "damage"));
+  await act(() => result.current.addPhoto(jpeg("m.jpg"), "mileage"));
   await act(() => result.current.addPhoto(jpeg("2.jpg"), "vin"));
-  expect(result.current.draft.photos.filter((p) => p.kind === "vin").map((p) => p.key)).toEqual(["uploads/7/2.jpg"]);
+  expect(result.current.draft.photos.map((p) => p.key)).toEqual([
+    "uploads/7/d.jpg",
+    "uploads/7/m.jpg",
+    "uploads/7/2.jpg",
+  ]);
+});
+
+test("picking again after a reload keeps the photo's place and description", async () => {
+  saveDraft(7, {
+    ...emptyDraft(),
+    photos: [
+      draftPhoto({ localId: "a", status: "uploading", key: null, description: "Wheel LF" }),
+      draftPhoto({ localId: "b", key: "uploads/7/b.jpg" }),
+    ],
+  });
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/new.jpg");
+  const { result } = renderHook(() => useIntakeDraft(7));
+  await act(() => result.current.repickPhoto("a", jpeg("new.jpg")));
+  expect(result.current.draft.photos.map((p) => p.localId)).toEqual(["a", "b"]);
+  expect(result.current.draft.photos[0]).toMatchObject({
+    status: "uploaded",
+    key: "uploads/7/new.jpg",
+    description: "Wheel LF",
+    originalFilename: "new.jpg",
+    thumbnail: "data:thumb",
+    needsRepick: false,
+  });
 });
 ```
 
@@ -2029,10 +2129,10 @@ git commit -m "feat: on-device intake draft and direct photo uploads"
     - **Optional:** "Claim number" and "Contract number".
     - **"Next":** shows field errors, or moves to step 2.
   - **Step 2, "Photos":**
-    - **Damage photos:** the input accepts several files. Each card shows the thumbnail, a "Description" input (placeholder `e.g. Wheel.RF, PDR.LQP`), its status as a `Badge`, and Retry, "Pick again" (when `needsRepick`) and Remove buttons.
+    - **Damage photos:** the input accepts several files. Each card shows the thumbnail, a "Description" input (placeholder `e.g. Wheel.RF, PDR.LQP`), its status as a `Badge`, and Retry, "Pick again" (when `needsRepick`, calling `repickPhoto`) and Remove buttons.
     - **Mileage:** an optional "Mileage photo" slot. OCR plus `extractMileage` fills the "Mileage" input if it's empty.
     - **"Back" and "Submit":**
-      - Submit is disabled until `validateStep2` returns nothing.
+      - Submit is disabled until `validateStep2` returns nothing, and while the claim is sending. Two submits at the same moment carry the same photo keys, so the second fails with a 500 on the unique storage key (found in Task 7).
       - On success: `clearDraft`, invalidate `["claims"]`, navigate to `/claims/{id}`.
       - On an `ApiError`, show its detail in an `Alert`.
   - **`PhotoSlot` file inputs:** `accept="image/jpeg,image/png"`, with no `capture` attribute, so iOS offers both camera and library.
@@ -2319,7 +2419,7 @@ git commit -m "feat: claims list with search, status filter and unread markers"
   - **`AddPhotos`:**
     - Shown only to the owning tech, and only while the claim isn't closed.
     - Has a heading "Add photos". Takes damage photos with descriptions, plus an "Add mileage photo" input when the claim has no mileage photo.
-    - Uses `uploadPhoto` and `PhotoSlot`, then sends them with `addPhotos`.
+    - Uses `uploadPhoto` and `PhotoSlot`, then sends them with `addPhotos`. The button is disabled while sending, for the same double-tap reason as Task 14's Submit.
   - **`ChatThread`, with props `{ claimId: number; messages: Message[] }`:**
     - Shows each message with sender name, role and time.
     - A `Textarea` labeled "Message" and a "Send" button. Sending posts, clears the box and invalidates `["claim", id, "messages"]`.

@@ -1,4 +1,4 @@
-import type { Me, Role } from "./types";
+import type { Me, Role, UploadTicket } from "./types";
 
 /** A non-2xx answer from the backend. `detail` is the `detail` field of FastAPI's error body. */
 export class ApiError extends Error {
@@ -78,4 +78,14 @@ export function updateMe(body: {
   email?: string | null;
 }): Promise<Me> {
   return apiFetch<Me>("/api/me", { method: "PATCH", json: body });
+}
+
+// Photo uploads (Task 4's /api/uploads).
+
+/** Asks for a pre-signed upload ticket. The photo itself goes to `ticket.url`, not our API. */
+export function requestUpload(body: {
+  content_type: string;
+  filename: string;
+}): Promise<UploadTicket> {
+  return apiFetch<UploadTicket>("/api/uploads", { method: "POST", json: body });
 }

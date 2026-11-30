@@ -30,7 +30,7 @@ Element.prototype.scrollIntoView ??= () => {};
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   localStorage.clear();
   document.documentElement.classList.remove("dark");

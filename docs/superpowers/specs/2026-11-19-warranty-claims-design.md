@@ -160,6 +160,8 @@ This follows the wireframe's two intake phases.
 - **Draft:**
   - The draft lives on the device: text fields, references to uploaded photos, descriptions and small thumbnails.
   - It's restored after a reload and cleared after a successful submit.
+  - **After a reload, every photo without a key comes back as failed with "Pick again"** (owner's decision, 2026-11-25). Picked files live only in memory, so a reload loses them. A photo that was still uploading, or had already failed, can't be retried and has to be picked again. An uploaded photo keeps its key and needs nothing.
+  - **"Pick again" keeps the photo's place and its description** (owner's decision, 2026-11-25). The new file takes over the same slot and uploads. Rejected: removing the photo and adding the new file, which makes the tech pick the description again and moves the photo to the end.
 - **OCR:**
   - VIN and mileage photos go through Tesseract.js in a Web Worker, and the results prefill the VIN and mileage fields.
   - The fields stay editable, and an OCR failure never blocks the tech.
