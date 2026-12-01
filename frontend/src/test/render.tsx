@@ -19,7 +19,7 @@ export function renderWithProviders(
   const result = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <MemoryRouter initialEntries={[opts.route ?? "/"]}>
+        <MemoryRouter initialEntries={[opts.route ?? "/"]} useTransitions={false}>
           {opts.path ? (
             <Routes>
               <Route path={opts.path} element={ui} />

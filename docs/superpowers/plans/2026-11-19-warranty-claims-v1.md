@@ -2508,6 +2508,8 @@ git commit -m "refactor: remove OCR"
 
 ### Task 15: Claims list
 
+**Changed 2026-12-01 (design §9), before building:** search, status and page live in the URL (`useSearchParams`); typing replaces the URL rather than pushing a history entry. The search box reads its text straight from the URL, so `main.tsx` and the test helper's router get `useTransitions={false}`, and the fetch waits for typing to pause with a `useDebounced` hook in `src/lib/`. Narrow screens hide the company, claim number, date and tech columns, and techs never see the tech column. The smaller calls (dates, kept rows while loading, error and empty text, disabled Previous/Next, no polling) are listed in design §9. Tests added beyond those below: `listClaims` builds its query string and leaves out what's empty; the list opens with the filters already in the URL; a search typed on page 2 goes back to page 1.
+
 **Files:**
 - Create: `src/review/ClaimsListPage.tsx`.
 - Modify: `src/api/client.ts`, `src/api/types.ts`, `src/App.tsx` (`/` renders `ClaimsListPage`).

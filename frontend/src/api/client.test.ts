@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { apiFetch, listClaims } from "./client";
 
 test("sends JSON and parses the response", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -24,4 +24,18 @@ test("an error without a JSON body is still an ApiError", async () => {
   // FastAPI's crash page is plain text, and Vite's proxy answers 502 with no body when the backend is down.
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
   await expect(apiFetch("/api/me")).rejects.toMatchObject({ status: 500, message: "Request failed (500)" });
+});
+
+test("listClaims sends only the filters that are set, encoded", async () => {
+  // A new Response per call: a body can only be read once.
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 25 }), { status: 200 }));
+  await listClaims({ q: "Smith & Sons", status: "approved", page: 2, limit: 25 });
+  await listClaims({ q: "", page: 1 });
+  const sent = fetchMock.mock.calls.map(([url]) => new URL(String(url), "http://localhost"));
+  expect(sent.map((url) => url.pathname)).toEqual(["/api/claims", "/api/claims"]);
+  expect(sent.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { q: "Smith & Sons", status: "approved", page: "2", limit: "25" },
+    { page: "1" },
+  ]);
 });

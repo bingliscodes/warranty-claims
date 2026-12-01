@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router";
 import { NavBar } from "@/components/NavBar";
 import IntakePage from "@/intake/IntakePage";
+import ClaimsListPage from "@/review/ClaimsListPage";
 import ProfilePage from "@/session/ProfilePage";
 import RequireUser from "@/session/RequireUser";
 import RolePickerPage from "@/session/RolePickerPage";
@@ -22,8 +23,7 @@ export default function App() {
     <Routes>
       <Route path="/start" element={<RolePickerPage />} />
       <Route element={<SignedInLayout />}>
-        {/* Task 15 replaces this with the claims list. */}
-        <Route path="/" element={<h1 className="text-2xl font-semibold">Claims</h1>} />
+        <Route path="/" element={<ClaimsListPage />} />
         <Route path="/intake" element={<IntakePage />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>

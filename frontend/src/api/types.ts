@@ -63,11 +63,11 @@ export interface UserBrief {
   role: Role;
 }
 
-export interface ClaimDetail {
+/** One row of the claims list (Task 6's GET /api/claims). `unread` follows design §10. */
+export interface ClaimSummary {
   id: number;
   status: ClaimStatus;
   created_at: string;
-  updated_at: string;
   warranty_company: string;
   customer_first_name: string;
   customer_last_name: string;
@@ -75,6 +75,18 @@ export interface ClaimDetail {
   claim_number: string | null;
   owner: UserBrief;
   unread: boolean;
+}
+
+/** One page of the claims list. `total` counts every match, not just this page. */
+export interface ClaimPage {
+  items: ClaimSummary[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface ClaimDetail extends ClaimSummary {
+  updated_at: string;
   form_data: ClaimFormData;
   submission_tz: string;
 }

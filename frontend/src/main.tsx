@@ -12,7 +12,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <BrowserRouter>
+        {/* URL changes apply at once, not as transitions: the claims list's search box reads its
+            text from the URL, and a delayed update sends the cursor to the end (design §9). */}
+        <BrowserRouter useTransitions={false}>
           <App />
         </BrowserRouter>
       </ThemeProvider>

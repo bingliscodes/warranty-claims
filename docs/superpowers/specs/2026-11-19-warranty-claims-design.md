@@ -224,6 +224,19 @@ The screens follow the wireframe's Review layout.
     - Without an index, the search scans every row: about 200 ms for 100,000 claims. If that gets slow, a `pg_trgm` trigram index speeds up the same `ILIKE` queries with no code change.
   - A status filter.
   - Pagination, and an unread marker per claim.
+  - **Search, status and page live in the URL** (owner's decision, 2026-12-01), as in `/?q=smith&status=approved&page=2`. Back from a claim returns to the same filtered page, and a filtered list can be linked to. Typing in the search box replaces the URL instead of adding a Back step per keystroke. Changing the search or the status goes back to page 1.
+    - Considered: component state. It's simpler, but Back from a claim resets the list to page 1 with an empty search.
+    - **The search box reads its text straight from the URL** (owner's decision, 2026-12-01), so the URL is the only copy. That needs the router to apply URL changes at once: `useTransitions={false}` on the router. With React Router's default (URL changes as low-priority transitions), typing in the middle of the box sent the cursor to the end. Transitions only help apps that load pages lazily, which this one doesn't.
+      - Considered: the box keeps its own text in state, synced with the URL by effects. It keeps the router's default, but two copies can disagree, such as when the nav bar's "Claims" link clears the URL.
+  - **On a phone, the list hides some columns** (owner's decision, 2026-12-01). A narrow screen shows the unread dot, customer, the last 8 of the VIN and the status; a laptop shows every column. Techs never see the "Tech" column, since every claim on their list is their own.
+    - Considered: every column with sideways scrolling (cramped on an iPhone), and cards on the phone (two layouts to build and test).
+  - **Smaller calls** (builder's proposals, accepted 2026-12-01):
+    - Dates show in the viewer's time zone, like "Nov 13, 2026".
+    - While the next page or search loads, the old rows stay on screen.
+    - A failed load shows "Can't reach the server" with Retry. An empty list says "No claims yet", or "No claims match" while searching or filtering.
+    - Previous is disabled on page 1 and Next on the last page. With no claims, it shows "Page 1 of 1".
+    - The list doesn't poll. It refreshes when the tab regains focus and when the page is opened again, such as Back from a claim.
+    - Techs also get a "New claim" button on the list, beside the nav bar's link (§8).
 - **Claim detail:**
   - Claim details and status, editable by reviewers.
   - Info photos: the VIN photo with the VIN, and the mileage photo with the mileage.

@@ -1,6 +1,8 @@
 import type {
   ClaimCreate,
   ClaimDetail,
+  ClaimPage,
+  ClaimStatus,
   FormOptions,
   Me,
   Role,
@@ -111,4 +113,21 @@ export function decodeVin(vin: string): Promise<VinDecode> {
 
 export function getOptions(): Promise<FormOptions> {
   return apiFetch<FormOptions>("/api/options");
+}
+
+export function listClaims(params: {
+  q?: string;
+  status?: ClaimStatus;
+  page: number;
+  limit?: number;
+}): Promise<ClaimPage> {
+  const query = new URLSearchParams();
+
+  if (params.q) query.set("q", params.q);
+  if (params.status) query.set("status", params.status);
+  // Check if limit is undefined b/c 0 is falsy
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  query.set("page", String(params.page));
+
+  return apiFetch<ClaimPage>(`/api/claims?${query}`);
 }
