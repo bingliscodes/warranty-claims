@@ -49,7 +49,7 @@ export function useIntakeDraft(userId: number) {
 
   /**
    * Fills each given field, but only where the draft's value is blank (empty or only spaces)
-   * right now. OCR and the VIN lookup answer seconds after they start, and anything the tech
+   * right now. The barcode read and the VIN lookup answer after they start, and anything the tech
    * typed meanwhile must win (design §8). So the check reads the latest draft, `d` inside
    * setDraft, not `draft` from this render.
    */

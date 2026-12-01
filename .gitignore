@@ -9,6 +9,5 @@ coverage/
 .vscode/
 *.excalidraw
 
-# Photo reader files copied from node_modules by frontend/scripts/copy-reader-files.mjs
-frontend/public/ocr/
+# The barcode reader's file, copied from node_modules by frontend/scripts/copy-reader-files.mjs
 frontend/public/barcode/

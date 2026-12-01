@@ -1,5 +1,5 @@
 // Reads the barcodes in a photo with zxing-wasm (design §8). The app serves the reader's wasm
-// file itself, like the OCR files: scripts/copy-reader-files.mjs copies it into public/barcode/.
+// file itself, not a CDN: scripts/copy-reader-files.mjs copies it into public/barcode/.
 // Not unit-tested: the screen tests mock readBarcodeTexts. Task 14b checks it on the iPhone.
 import {
   prepareZXingModule,

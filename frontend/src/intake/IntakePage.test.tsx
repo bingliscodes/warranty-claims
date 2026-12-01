@@ -20,10 +20,8 @@ vi.mock("../api/client", async (orig) => ({
 }));
 // Finds no barcode unless a test says otherwise.
 vi.mock("../barcode/zxing", () => ({ readBarcodeTexts: vi.fn(async () => []) }));
-vi.mock("../ocr/tesseract", () => ({ recognizeText: vi.fn() }));
 vi.mock("../photos/image", () => ({
   makeThumbnail: vi.fn(async () => "data:thumb"),
-  downscaleForOcr: vi.fn(async (f: Blob) => f),
 }));
 vi.mock("../photos/upload", async (orig) => ({
   ...(await orig<typeof import("../photos/upload")>()),
@@ -31,7 +29,6 @@ vi.mock("../photos/upload", async (orig) => ({
 }));
 import { ApiError, createClaim, decodeVin, getMe } from "../api/client";
 import { readBarcodeTexts } from "../barcode/zxing";
-import { recognizeText } from "../ocr/tesseract";
 import { makeThumbnail } from "../photos/image";
 import { uploadPhoto } from "../photos/upload";
 
@@ -94,14 +91,12 @@ test("an unreadable VIN photo and a failed lookup leave the fields editable", as
   expect(screen.queryByText(/vin lookup unavailable/i)).toBeNull();
 });
 
-// Design §8: a photo read that finds nothing says so, while the field is still empty. The VIN is
-// read from its barcode only: OCR took about 1.5 minutes on the phone to find nothing.
+// Design §8: a photo read that finds nothing says so, while the field is still empty.
 test("a VIN photo that can't be read says so until the VIN is typed", async () => {
   vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
   renderIntake(); // the barcode mock finds nothing by default
   await userEvent.upload(await screen.findByLabelText(/vin photo/i), jpeg("vin.jpg"));
   expect(await screen.findByText(/couldn't read the vin/i)).toBeInTheDocument();
-  expect(recognizeText).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText(/^vin$/i), "1");
   expect(screen.queryByText(/couldn't read the vin/i)).toBeNull();
 });

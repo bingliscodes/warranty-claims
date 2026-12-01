@@ -78,7 +78,7 @@
 - The test-mode banner text is exactly `Test mode — don't enter real customer data`.
 
 **Frontend tests**
-- Mock API calls with `vi.mock("../api/client", …)`. Mock `src/ocr/tesseract.ts` and `src/photos/image.ts` in component tests.
+- Mock API calls with `vi.mock("../api/client", …)`. Mock `src/barcode/zxing.ts` and `src/photos/image.ts` in component tests (`src/ocr/tesseract.ts` until Task 14c removed OCR).
 
 ## Review Focus
 
@@ -126,6 +126,7 @@ Tasks are built in order and one at a time. After each task there's a review wit
 | 13. Intake draft and photo upload pipeline | Walk-through | State that survives a reload, mid-upload too |
 | 14. Intake screens | In the browser | One phase at a time |
 | 14b. VIN barcode and photo-read hints | In the browser | Barcode first, then OCR; the hint; a newer pick wins; then the iPhone |
+| 14c. Remove OCR | Summary | What's deleted, and that nothing else used it; then a mileage photo on the iPhone |
 | 15. Claims list | In the browser | Unread markers and search |
 | 16. Claim detail, and the end-to-end check | In the browser | One panel at a time: fields, photos, chat, export |
 | 17. Production containers | Walk-through | `nginx.conf`, the backend entrypoint, and what's reachable from outside |
@@ -169,8 +170,7 @@ frontend/
   src/api/               client.ts types.ts
   src/session/           useMe.ts RequireUser.tsx RolePickerPage.tsx ProfilePage.tsx
   src/lib/               utils.ts (shadcn) vin.ts usStates.ts
-  src/ocr/               extract.ts tesseract.ts
-  src/barcode/           zxing.ts                     (Task 14b)
+  src/barcode/           zxing.ts                     (Task 14b; src/ocr/ was removed in Task 14c)
   src/photos/            image.ts upload.ts
   src/intake/            draft.ts useIntakeDraft.ts validate.ts IntakePage.tsx CustomerVehicleStep.tsx PhotosStep.tsx
   src/review/            ClaimsListPage.tsx ClaimDetailPage.tsx ClaimFields.tsx PhotoGallery.tsx AddPhotos.tsx ChatThread.tsx
@@ -2476,6 +2476,32 @@ test("a read from a VIN photo that was replaced changes nothing", async () => {
 ```bash
 git add frontend docs/superpowers .gitignore
 git commit -m "feat: read the VIN barcode first, and say when a photo can't be read"
+```
+
+---
+
+### Task 14c: Remove OCR
+
+**Added 2026-12-01 (design §8, "No OCR in v1").** Tesseract.js read no VIN and no mileage from real photos, and it filled wrong mileages. This task deletes it and everything that exists only for it. It builds nothing new.
+
+**Files:**
+- Delete: `src/ocr/` (`tesseract.ts`, `extract.ts`, `extract.test.ts`).
+- Modify:
+  - `package.json` and `package-lock.json`: uninstall `tesseract.js` and `@tesseract.js-data/eng`.
+  - `scripts/copy-reader-files.mjs`: copies only the barcode reader. `.gitignore`: no `frontend/public/ocr/`.
+  - `src/photos/image.ts`: no `downscaleForOcr`.
+  - `src/intake/PhotosStep.tsx`: the mileage photo only uploads, with no read, hint or pick counter.
+  - `src/intake/IntakePage.test.tsx`: no OCR mocks.
+  - Comments in `src/intake/useIntakeDraft.ts` and `src/barcode/zxing.ts`.
+- Kept as is (my proposals): the script's name, since it still copies a reader; `PhotoReadHint`'s `what` prop, though only the VIN uses it now.
+
+- [ ] **Step 1: Delete, then run** `npm test`, `npx tsc -b` and `npm run lint`. No new tests: nothing new is built, and the type check finds any leftover use.
+- [ ] **Step 2: Check on the iPhone:** a mileage photo uploads and shows no hint, and the VIN photo works as in Task 14b.
+- [ ] **Step 3: Commit**
+
+```bash
+git add frontend docs/superpowers .gitignore
+git commit -m "refactor: remove OCR"
 ```
 
 ---
