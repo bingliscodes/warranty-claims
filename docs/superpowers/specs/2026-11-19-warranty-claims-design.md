@@ -338,6 +338,8 @@ The screens follow the wireframe's Review layout.
   - Whether warranty companies need their own filename patterns.
 - **The real list of damage labels** replaces the placeholder in §8.
 - **Reviewer photo deletion.** Straightforward to add later: excluded photos are already flagged. Delete adds removing the stored file and deciding who may do it.
+- **The claims search also matches the warranty company** (future enhancement; owner's decision on its form, 2026-12-01), so "assur" finds the Assurant claims. Small: one more `ILIKE` in the backend's `search_condition`, a test, and the search box's placeholder text.
+  - Considered: a Company dropdown beside Status that picks one company exactly. It needs a `company` filter in the API, `listClaims` and the URL, which is more than finding claims needs.
 - Monitoring, invoices, email to techs on replies, shrinking photos before upload.
 
 ## 16. Left to the builder
