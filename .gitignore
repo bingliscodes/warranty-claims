@@ -9,5 +9,6 @@ coverage/
 .vscode/
 *.excalidraw
 
-# Tesseract.js files copied from node_modules by frontend/scripts/copy-ocr-files.mjs
+# Photo reader files copied from node_modules by frontend/scripts/copy-reader-files.mjs
 frontend/public/ocr/
+frontend/public/barcode/

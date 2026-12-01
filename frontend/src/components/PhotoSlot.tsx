@@ -183,3 +183,31 @@ export function PhotoSlot({
     </div>
   );
 }
+
+/** Where a photo read stands: not running, running, or finished without finding a value. */
+export type PhotoRead = "idle" | "reading" | "failed";
+
+/**
+ * The grey line above a field that a photo can fill (design §8): "Reading…" while the photo is
+ * read, then "Couldn't read…" if it found nothing. Shown only while the field is empty, so it
+ * goes away as soon as the tech types. `what` is the field's name in the sentence, e.g. "VIN".
+ */
+export function PhotoReadHint({
+  read,
+  what,
+  fieldEmpty,
+}: {
+  read: PhotoRead;
+  what: string;
+  fieldEmpty: boolean;
+}) {
+  if (!fieldEmpty || read === "idle") return null;
+  return (
+    // role="status" makes screen readers announce the change without moving focus.
+    <p role="status" className="text-sm text-muted-foreground">
+      {read === "reading"
+        ? `Reading the ${what} from the photo…`
+        : `Couldn't read the ${what} from the photo. Type it below.`}
+    </p>
+  );
+}

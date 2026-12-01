@@ -18,6 +18,8 @@ vi.mock("../api/client", async (orig) => ({
     warranty_companies: ["Assurant"],
   })),
 }));
+// Finds no barcode unless a test says otherwise.
+vi.mock("../barcode/zxing", () => ({ readBarcodeTexts: vi.fn(async () => []) }));
 vi.mock("../ocr/tesseract", () => ({ recognizeText: vi.fn() }));
 vi.mock("../photos/image", () => ({
   makeThumbnail: vi.fn(async () => "data:thumb"),
@@ -28,6 +30,7 @@ vi.mock("../photos/upload", async (orig) => ({
   uploadPhoto: vi.fn(),
 }));
 import { ApiError, createClaim, decodeVin, getMe } from "../api/client";
+import { readBarcodeTexts } from "../barcode/zxing";
 import { recognizeText } from "../ocr/tesseract";
 import { makeThumbnail } from "../photos/image";
 import { uploadPhoto } from "../photos/upload";
@@ -67,7 +70,7 @@ test("Next focuses the first bad field, and moves on once it's fixed", async () 
 
 test("VIN photo fills the VIN, then year/make/model, without overwriting typed values", async () => {
   vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
-  vi.mocked(recognizeText).mockResolvedValue("VIN 1M8GDM9AXKP042788");
+  vi.mocked(readBarcodeTexts).mockResolvedValue(["1M8GDM9AXKP042788"]);
   vi.mocked(decodeVin).mockResolvedValue({ year: 2024, make: "HONDA", model: "Civic" });
   renderIntake();
   await userEvent.type(await screen.findByLabelText(/^make/i), "Honda");
@@ -81,7 +84,6 @@ test("VIN photo fills the VIN, then year/make/model, without overwriting typed v
 
 test("an unreadable VIN photo and a failed lookup leave the fields editable", async () => {
   vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
-  vi.mocked(recognizeText).mockResolvedValue("glare");
   vi.mocked(decodeVin).mockRejectedValue(new ApiError(503, "VIN lookup unavailable"));
   renderIntake();
   await userEvent.upload(await screen.findByLabelText(/vin photo/i), jpeg("vin.jpg"));
@@ -90,6 +92,38 @@ test("an unreadable VIN photo and a failed lookup leave the fields editable", as
   await userEvent.type(screen.getByLabelText(/^year/i), "2024");
   expect(screen.getByLabelText(/^year/i)).toHaveValue("2024");
   expect(screen.queryByText(/vin lookup unavailable/i)).toBeNull();
+});
+
+// Design §8: a photo read that finds nothing says so, while the field is still empty. The VIN is
+// read from its barcode only: OCR took about 1.5 minutes on the phone to find nothing.
+test("a VIN photo that can't be read says so until the VIN is typed", async () => {
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
+  renderIntake(); // the barcode mock finds nothing by default
+  await userEvent.upload(await screen.findByLabelText(/vin photo/i), jpeg("vin.jpg"));
+  expect(await screen.findByText(/couldn't read the vin/i)).toBeInTheDocument();
+  expect(recognizeText).not.toHaveBeenCalled();
+  await userEvent.type(screen.getByLabelText(/^vin$/i), "1");
+  expect(screen.queryByText(/couldn't read the vin/i)).toBeNull();
+});
+
+// The tech replaces the VIN photo while the old one is still being read. The old photo's answer
+// arrives late and must change nothing: the new photo is the one being read now.
+test("a read from a VIN photo that was replaced changes nothing", async () => {
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
+  let answerOldPhoto!: (texts: string[]) => void;
+  vi.mocked(readBarcodeTexts)
+    .mockReturnValueOnce(new Promise((resolve) => (answerOldPhoto = resolve)))
+    .mockReturnValueOnce(new Promise(() => {})); // the new photo is still being read
+  renderIntake();
+  const picker = await screen.findByLabelText(/vin photo/i);
+  await userEvent.upload(picker, jpeg("old.jpg"));
+  await waitFor(() => expect(readBarcodeTexts).toHaveBeenCalledTimes(1));
+  await userEvent.upload(picker, jpeg("new.jpg"));
+  await waitFor(() => expect(readBarcodeTexts).toHaveBeenCalledTimes(2));
+
+  await act(async () => answerOldPhoto(["1M8GDM9AXKP042788"]));
+  expect(screen.getByLabelText(/^vin$/i)).toHaveValue("");
+  expect(screen.getByText(/reading the vin/i)).toBeInTheDocument();
 });
 
 // The tech corrects the VIN while the lookup for the old one is still running. The old VIN's answer

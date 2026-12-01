@@ -3,7 +3,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { createClaim } from "@/api/client";
 import type { FormOptions } from "@/api/types";
@@ -11,7 +11,9 @@ import {
   CANT_OPEN_PHOTO,
   PhotoCard,
   PhotoPicker,
+  PhotoReadHint,
   PhotoSlot,
+  type PhotoRead,
 } from "@/components/PhotoSlot";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -56,6 +58,10 @@ export default function PhotosStep({
   const navigate = useNavigate();
   const [damageError, setDamageError] = useState<string | null>(null);
   const [mileageError, setMileageError] = useState<string | null>(null);
+  // Where reading the mileage from the latest mileage photo stands; drives the hint (design §8).
+  const [mileageRead, setMileageRead] = useState<PhotoRead>("idle");
+  // Counts mileage photo picks, so a read of a replaced photo can tell it's stale.
+  const latestPick = useRef(0);
 
   const submit = useMutation({
     mutationFn: () =>
@@ -86,19 +92,30 @@ export default function PhotosStep({
     }
   }
 
-  // The same shape as step 1's onVinPhoto: upload and OCR start together, and OCR fills the
-  // mileage only if the field is still blank. An OCR failure is silent: the tech types it.
+  // The same shape as step 1's onVinPhoto, with OCR only (mileage has no barcode): work out the
+  // mileage, then act once, unless a newer mileage photo was picked meanwhile.
   async function onMileagePhoto(file: File) {
     setMileageError(null);
     addPhoto(file, "mileage").catch(() => setMileageError(CANT_OPEN_PHOTO));
+    const pick = ++latestPick.current;
+    setMileageRead("reading");
+
+    let mileage: number | null = null;
     try {
-      const text = await recognizeText(await downscaleForOcr(file));
-      const mileage = extractMileage(text);
-      if (mileage !== null)
-        intake.fillEmptyFields({ mileage: String(mileage) });
+      mileage = extractMileage(
+        await recognizeText(await downscaleForOcr(file)),
+      );
     } catch {
-      // OCR failed: the tech types the mileage.
+      // OCR failed: mileage stays null, and the hint asks the tech to type it.
     }
+
+    if (pick !== latestPick.current) return; // a stale read changes nothing
+    if (mileage === null) {
+      setMileageRead("failed");
+      return;
+    }
+    intake.fillEmptyFields({ mileage: String(mileage) });
+    setMileageRead("idle");
   }
 
   const damagePhotos = draft.photos.filter((p) => p.kind === "damage");
@@ -213,6 +230,11 @@ export default function PhotosStep({
           />
           <div className="grid gap-1.5">
             <Label htmlFor="mileage">Mileage</Label>
+            <PhotoReadHint
+              read={mileageRead}
+              what="mileage"
+              fieldEmpty={draft.fields.mileage.trim() === ""}
+            />
             <Input
               id="mileage"
               inputMode="numeric"

@@ -125,6 +125,7 @@ Tasks are built in order and one at a time. After each task there's a review wit
 | 12. OCR and VIN helpers | Summary | How `extractVin` picks a candidate |
 | 13. Intake draft and photo upload pipeline | Walk-through | State that survives a reload, mid-upload too |
 | 14. Intake screens | In the browser | One phase at a time |
+| 14b. VIN barcode and photo-read hints | In the browser | Barcode first, then OCR; the hint; a newer pick wins; then the iPhone |
 | 15. Claims list | In the browser | Unread markers and search |
 | 16. Claim detail, and the end-to-end check | In the browser | One panel at a time: fields, photos, chat, export |
 | 17. Production containers | Walk-through | `nginx.conf`, the backend entrypoint, and what's reachable from outside |
@@ -169,6 +170,7 @@ frontend/
   src/session/           useMe.ts RequireUser.tsx RolePickerPage.tsx ProfilePage.tsx
   src/lib/               utils.ts (shadcn) vin.ts usStates.ts
   src/ocr/               extract.ts tesseract.ts
+  src/barcode/           zxing.ts                     (Task 14b)
   src/photos/            image.ts upload.ts
   src/intake/            draft.ts useIntakeDraft.ts validate.ts IntakePage.tsx CustomerVehicleStep.tsx PhotosStep.tsx
   src/review/            ClaimsListPage.tsx ClaimDetailPage.tsx ClaimFields.tsx PhotoGallery.tsx AddPhotos.tsx ChatThread.tsx
@@ -2372,6 +2374,108 @@ Expected: all pass.
 ```bash
 git add frontend/src README.md docs/superpowers
 git commit -m "feat: two-step iPhone intake with OCR and VIN prefill"
+```
+
+---
+
+### Task 14b: VIN barcode and photo-read hints
+
+**Added 2026-11-30 (design §8, "Barcode reading is part of v1").** On the iPhone, OCR read neither of two real VIN labels. This task reads the VIN's barcode first and falls back to OCR. A photo read that finds nothing now says so above the field.
+
+**Checked before planning (2026-11-30)**, with `zxing-wasm` 3.1.8 in Chromium on the owner's two photos:
+- **The windshield plate's Data Matrix read exactly** (17 characters, valid check digit) in 368 ms. That's the plate OCR couldn't read at all. It read only from the full-resolution photo with `tryHarder`; the 2000 px OCR copy found nothing. So the barcode read gets the original file.
+- **The door sticker's linear barcode didn't read** with any option, cropped or turned. Its bars are worn and printed under a logo pattern. A clean, sideways Code 39 of the sample VIN, `I` prefix or not, reads fine.
+
+**Files:**
+- Create: `src/barcode/zxing.ts`.
+- Rename: `scripts/copy-ocr-files.mjs` → `scripts/copy-reader-files.mjs`, which also copies `zxing-wasm/dist/reader/zxing_reader.wasm` into the gitignored `public/barcode/` (my proposal). Update `package.json`'s `predev`/`prebuild` and `.gitignore`.
+- Modify: `package.json` (`zxing-wasm`), `src/lib/vin.ts` (`vinFromBarcode`), `src/ocr/extract.ts` (no VIN-shaped try), `src/components/PhotoSlot.tsx` (`PhotoReadHint`), `src/intake/CustomerVehicleStep.tsx` (`onVinPhoto`), `src/intake/PhotosStep.tsx` (`onMileagePhoto`).
+- Test: `src/lib/vin.test.ts`, `src/ocr/extract.test.ts`, `src/intake/IntakePage.test.tsx`.
+
+**Interfaces:**
+- **`readBarcodeTexts(image: Blob): Promise<string[]>`** in `src/barcode/zxing.ts`: the text of every barcode found, via `readBarcodes` with `tryHarder` and the formats `Code39`, `Code128`, `DataMatrix`, `QRCode`. `prepareZXingModule`'s `locateFile` points at `/barcode/`, so the app serves the wasm itself, like the OCR files. It rejects if the wasm can't load. Not unit-tested (jsdom has no wasm canvas path); mocked in the screen tests.
+- **`vinFromBarcode(text: string): string | null`** in `src/lib/vin.ts`: `normalizeVin`; drop a leading `I` from an 18-character text (some import labels add it); return the result if `vinCheckDigitValid` holds, else `null`. All VINs are treated as North American (owner's decision, design §8).
+- **`extractVin` drops its VIN-shaped try** (step 4 in Task 12's list), for the same reason: every candidate must pass the check digit. Its test row `WVWZZZ1JZXW000001` now expects `null`.
+- **`PhotoRead = "idle" | "reading" | "failed"`** and **`PhotoReadHint({ read, what, fieldEmpty })`** in `PhotoSlot.tsx`. It renders nothing unless the field is empty. Otherwise it shows, in muted text, "Reading the {what} from the photo…" while reading, and "Couldn't read the {what} from the photo. Type it below." after a read that found nothing.
+- **`onVinPhoto` (owner's piece):**
+  1. Set the read to `"reading"` and start `addPhoto` as now.
+  2. `readBarcodeTexts(file)`, then the first text `vinFromBarcode` accepts. A failure counts as no barcode.
+  3. No VIN from the barcode: OCR as now (`recognizeText(await downscaleForOcr(file))` → `extractVin`).
+  4. A VIN from either: `fillEmptyFields({ vin })` and the read goes back to `"idle"`. Neither found one, or OCR threw: `"failed"`.
+  5. **A newer pick wins** (my proposal): a read whose photo has since been replaced changes nothing, neither the hint nor the VIN. This is the "async answers land late" idea from Task 14, applied to the photo.
+- **`onMileagePhoto`:** the same hint, through OCR only (mileage has no barcode).
+
+**Changed while building (2026-12-01):**
+- **All VINs are treated as North American** (owner, 2026-11-30): `vinFromBarcode` requires the check digit, and `extractVin` dropped its VIN-shaped try.
+- **The owner wrote `onVinPhoto`**: barcode, then OCR, then one place that acts, with the pick check first. The owner skipped a test for a stale read that finds nothing ("a rare edge case, and this is early development").
+- **`onMileagePhoto` got the same shape and its own pick counter.** No mileage hint test: the VIN tests cover the hint (my proposal).
+- **iPhone check:** the windshield plate filled from its barcode in about 2 s. The door sticker showed "Reading…" for about 1.5 minutes before "Couldn't read…", and the time went to OCR (on the laptop: barcode 0.2–0.3 s, OCR 4.5 s). A small web image of a segment-display odometer filled the mileage with a stray "9".
+- **The VIN is read from its barcode only** (owner's decision, design §8). `onVinPhoto` lost its OCR part, `extractVin` and its tests were deleted, and the 3 VIN screen tests mock `readBarcodeTexts` instead of OCR. Mileage OCR stays, with its wrong-fill question open (design §8).
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+// src/lib/vin.test.ts (added)
+test.each([
+  ["1M8GDM9AXKP042788", "1M8GDM9AXKP042788"],
+  ["I1M8GDM9AXKP042788", "1M8GDM9AXKP042788"], // the import prefix
+  [" 1m8gdm9axkp042788\n", "1M8GDM9AXKP042788"],
+  ["X1M8GDM9AXKP042788", null],
+  ["WVWZZZ1JZXW000001", null], // VIN-shaped, but fails the check digit
+  ["P/N 12345-ABC", null],
+])("vinFromBarcode(%j)", (text, expected) => expect(vinFromBarcode(text)).toBe(expected));
+```
+
+```tsx
+// src/intake/IntakePage.test.tsx (added; readBarcodeTexts is mocked to find nothing by default)
+vi.mock("../barcode/zxing", () => ({ readBarcodeTexts: vi.fn(async () => []) }));
+
+test("a VIN barcode fills the VIN without running OCR", async () => {
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
+  vi.mocked(readBarcodeTexts).mockResolvedValue(["I1M8GDM9AXKP042788"]);
+  renderIntake();
+  await userEvent.upload(await screen.findByLabelText(/vin photo/i), jpeg("vin.jpg"));
+  expect(await screen.findByDisplayValue("1M8GDM9AXKP042788")).toBeInTheDocument();
+  expect(recognizeText).not.toHaveBeenCalled();
+});
+
+test("a VIN photo that can't be read says so until the VIN is typed", async () => {
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
+  vi.mocked(recognizeText).mockResolvedValue("glare");
+  renderIntake();
+  await userEvent.upload(await screen.findByLabelText(/vin photo/i), jpeg("vin.jpg"));
+  expect(await screen.findByText(/couldn't read the vin/i)).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^vin$/i), "1");
+  expect(screen.queryByText(/couldn't read the vin/i)).toBeNull();
+});
+
+test("a read from a VIN photo that was replaced changes nothing", async () => {
+  vi.mocked(uploadPhoto).mockResolvedValue("uploads/7/vin.jpg");
+  let answerOldPhoto!: (text: string) => void;
+  vi.mocked(recognizeText)
+    .mockReturnValueOnce(new Promise((resolve) => (answerOldPhoto = resolve)))
+    .mockReturnValueOnce(new Promise(() => {})); // the new photo is still being read
+  renderIntake();
+  const picker = await screen.findByLabelText(/vin photo/i);
+  await userEvent.upload(picker, jpeg("old.jpg"));
+  await waitFor(() => expect(recognizeText).toHaveBeenCalledTimes(1));
+  await userEvent.upload(picker, jpeg("new.jpg"));
+  await waitFor(() => expect(recognizeText).toHaveBeenCalledTimes(2));
+  await act(async () => answerOldPhoto("VIN 1M8GDM9AXKP042788"));
+  expect(screen.getByLabelText(/^vin$/i)).toHaveValue("");
+  expect(screen.getByText(/reading the vin/i)).toBeInTheDocument();
+});
+```
+
+- [ ] **Step 2: Run them to see them fail.** Run: `npm test -- src/lib src/intake`.
+- [ ] **Step 3: Implement per Interfaces.** I write everything except `onVinPhoto`'s new flow, which is the owner's.
+- [ ] **Step 4: Run them to see them pass.** Run: `npm test`, `npx tsc -b`, `npm run lint`.
+- [ ] **Step 5: Check it on the iPhone:** the windshield plate fills the VIN from its barcode; the door sticker shows "Couldn't read the VIN…"; the mileage photo shows its hint while reading.
+- [ ] **Step 6: Commit**
+
+```bash
+git add frontend docs/superpowers .gitignore
+git commit -m "feat: read the VIN barcode first, and say when a photo can't be read"
 ```
 
 ---

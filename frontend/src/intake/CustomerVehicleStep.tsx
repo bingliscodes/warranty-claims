@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useRef,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import { decodeVin } from "@/api/client";
 import {
   Autocomplete,
@@ -8,7 +14,12 @@ import {
   AutocompleteItem,
   AutocompleteList,
 } from "@/components/ui/autocomplete";
-import { CANT_OPEN_PHOTO, PhotoSlot } from "@/components/PhotoSlot";
+import {
+  CANT_OPEN_PHOTO,
+  PhotoReadHint,
+  PhotoSlot,
+  type PhotoRead,
+} from "@/components/PhotoSlot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -22,13 +33,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toStateCode, US_STATES } from "@/lib/usStates";
-import { isValidVin, normalizeVin } from "@/lib/vin";
-import { extractVin } from "@/ocr/extract";
-import { recognizeText } from "@/ocr/tesseract";
-import { downscaleForOcr } from "@/photos/image";
+import { isValidVin, normalizeVin, vinFromBarcode } from "@/lib/vin";
 import type { IntakeFields } from "./draft";
 import type { Intake } from "./IntakePage";
 import { validateStep1, type Step1Errors } from "./validate";
+import { readBarcodeTexts } from "@/barcode/zxing";
 
 type UsState = (typeof US_STATES)[number];
 
@@ -67,6 +76,9 @@ export default function CustomerVehicleStep({
   useVinPrefill(draft.fields.vin, fillEmptyFields);
   // A picked photo that couldn't be opened (CANT_OPEN_PHOTO), until the next pick.
   const [photoError, setPhotoError] = useState<string | null>(null);
+  // Where reading a VIN from the latest VIN photo stands; drives the hint above the VIN field.
+  const [vinRead, setVinRead] = useState<PhotoRead>("idle");
+
   // Errors appear after the first Next, then follow the fields as the tech fixes them (design §8).
   const [showErrors, setShowErrors] = useState(false);
   const errors = showErrors ? validateStep1(draft) : {};
@@ -84,24 +96,44 @@ export default function CustomerVehicleStep({
     window.scrollTo(0, 0);
   }
 
+  // Counts VIN photo picks, so a read of a replaced photo can tell it's stale.
+  const latestPick = useRef(0);
+
   /**
-   * The tech picked a VIN photo. Start both jobs at once; neither needs the other:
-   * - addPhoto(file, "vin"): thumbnail, then upload. It handles a failed upload itself (status
-   *   "failed", with Retry). It only rejects when the photo can't be opened: then show
-   *   CANT_OPEN_PHOTO with setPhotoError. Clear an old message first, since this is a new pick.
-   * - OCR: recognizeText(await downscaleForOcr(file)), then extractVin(text). If that finds a
-   *   VIN, fillEmptyFields({ vin }). Any OCR failure is silent (design §8): the tech types it.
+   * The tech picked a VIN photo (design §8). Upload it, and read the VIN from its barcode:
+   * - addPhoto runs alongside and only rejects when the photo can't be opened.
+   * - The barcode read gets the original file: a small code needs every pixel.
+   * - A newer pick wins: if another VIN photo was picked meanwhile, this read changes nothing.
+   * - The hint above the VIN field follows the read: "reading", then "idle" or "failed".
    */
   async function onVinPhoto(file: File) {
     setPhotoError(null);
     addPhoto(file, "vin").catch(() => setPhotoError(CANT_OPEN_PHOTO));
+    const pick = ++latestPick.current;
+    setVinRead("reading");
+
+    let vin: string | null = null;
+    // Barcode read
     try {
-      const text = await recognizeText(await downscaleForOcr(file));
-      const vin = extractVin(text);
-      if (vin) fillEmptyFields({ vin });
+      const texts = await readBarcodeTexts(file);
+      for (const text of texts) {
+        vin = vinFromBarcode(text);
+        if (vin !== null) break;
+      }
     } catch {
-      // OCR failed: the tech inputs the VIN manually.
+      // Barcode read failed: vin stays null, and the hint asks the tech to type it.
     }
+
+    // Guard against stale read
+    if (pick !== latestPick.current) return;
+
+    if (vin === null) {
+      setVinRead("failed");
+      return;
+    }
+
+    fillEmptyFields({ vin });
+    setVinRead("idle");
   }
 
   const vinPhoto = draft.photos.find((p) => p.kind === "vin");
@@ -254,6 +286,11 @@ export default function CustomerVehicleStep({
             error={errors.vin}
             className="sm:col-span-2"
           >
+            <PhotoReadHint
+              read={vinRead}
+              what="VIN"
+              fieldEmpty={draft.fields.vin.trim() === ""}
+            />
             <Input
               {...field("vin")}
               autoCapitalize="characters"

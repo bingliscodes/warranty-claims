@@ -11,6 +11,17 @@ export function isValidVin(vin: string): boolean {
   return /^[A-HJ-NPR-Z0-9]{17}$/.test(vin);
 }
 
+/**
+ * The VIN a barcode holds, or null: normalizeVin, then drop the leading "I" some import labels
+ * add before the 17 characters. All VINs are treated as North American, so it must pass the
+ * check digit (design §8); a label's other barcodes, such as part numbers, don't.
+ */
+export function vinFromBarcode(text: string): string | null {
+  let vin = normalizeVin(text);
+  if (vin.length === 18 && vin.startsWith("I")) vin = vin.slice(1);
+  return vinCheckDigitValid(vin) ? vin : null;
+}
+
 // The check digit's value for each letter. A digit counts as its own value.
 const LETTER_VALUES: Record<string, number> = {
   A: 1,
