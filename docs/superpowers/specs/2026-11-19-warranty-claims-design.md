@@ -1,7 +1,7 @@
 # Warranty Claims App — Design
 
 **Date:** 2026-11-19
-**Status:** Approved by the owner on 2026-11-19. Amended 2026-11-19 with deployment readiness (§17), approved by the owner.
+**Status:** Approved by the owner on 2026-11-19. Amended 2026-11-19 with deployment readiness (§17), approved by the owner. Amended 2026-12-02 with the owner's hosting decisions: Postgres in a container on a VPS, Caddy in place of nginx, and Cloudflare R2 for photos.
 **Source:** `warranty_wireframe_v2.excalidraw` (repo root), plus decisions made in conversation on 2026-11-19.
 
 **How to read this:** unmarked statements are the owner's decisions. **[Proposal]** marks Claude's calls, which the owner can overrule while reviewing.
@@ -32,8 +32,8 @@ The app replaces that:
 
 **Non-goals (v1)**
 - **Real customer data.** v1 runs in test mode with anonymous sessions.
-- **Planned for after the demo:** hosting, HTTPS and a real email service.
-- **Not planned yet:** Entra ID sign-in, monitoring, and anything involving invoices.
+- **Planned for after the demo:** hosting, HTTPS, a real email service and monitoring (Dozzle, §17).
+- **Not planned yet:** Entra ID sign-in, and anything involving invoices.
 - **Not building:** real-time chat, email to techs on replies (the unread marker covers it), deleting photos, and shrinking photos before upload.
 
 **Anti-goals [Proposal]** These would make v1 a failure even if it otherwise works:
@@ -51,12 +51,12 @@ The app replaces that:
 - **Backend:** FastAPI + Uvicorn + SQLAlchemy + Pydantic, tested with pytest.
 - **Database:** PostgreSQL, with jsonb for flexible form data.
 - **Photo storage:**
-  - S3-compatible object storage. Hosting is undecided (maybe DigitalOcean or Vultr), so nothing AWS-specific.
-  - The bucket is private; uploads and downloads go through pre-signed URLs.
+  - S3-compatible object storage: Cloudflare R2 in production (owner's decision, 2026-12-02), SeaweedFS on the laptop. Nothing AWS-specific.
+  - The bucket is private; uploads and downloads go through pre-signed URLs. Uploads use pre-signed PUT, because R2 doesn't support pre-signed POST (§8).
   - Photos are stored as untouched originals: full resolution, with the photo's original date/time information.
 - **Photo reading:** the VIN photo's barcode is read in the browser with zxing-wasm. It only prefills the VIN. No OCR in v1 (§8).
 - **VIN decoding:** NHTSA's free vPIC service. It only prefills fields.
-- **Local development:** the owner's personal laptop, which has Node and Docker. **[Proposal]** Docker Compose runs Postgres, an S3-compatible store and a local mail catcher. The store is SeaweedFS (owner's decision, 2026-11-19): MinIO's official Docker images were withdrawn, and SeaweedFS passed a check of pre-signed POST limits, the `uploads/` expiry rule, server-side copy, download filenames and CORS.
+- **Local development:** the owner's personal laptop, which has Node and Docker. **[Proposal]** Docker Compose runs Postgres, an S3-compatible store and a local mail catcher. The store is SeaweedFS (owner's decision, 2026-11-19): MinIO's official Docker images were withdrawn, and SeaweedFS passed a check of pre-signed POST limits, the `uploads/` expiry rule, server-side copy, download filenames and CORS. That check covered pre-signed POST; the task that moves uploads to PUT (§8) checks PUT on SeaweedFS too.
 - **Phone access in v1:** the iPhone reaches the laptop over local Wi-Fi. The app, the API and the pre-signed upload/download URLs must use an address the phone can reach, not `localhost`.
 - No real customer data until Entra ID sign-in replaces anonymous sessions.
 
@@ -74,8 +74,10 @@ The app replaces that:
 | Damage photo descriptions | Free text / a fixed list plus an "Other" free-text choice / a fixed list. Where the list lives: a Python enum stored as an enum column / a list in code that the API checks, with a plain text column / a database table | **A fixed list in code, checked by the API; the column stays plain text** (owner's decision, 2026-11-23; wireframe v3). An enum column would refuse to load old claims once a label is retired, and a table is more than a placeholder list needs. "Other" was dropped: it would let any text through, so the API couldn't enforce the list, and a fixed list lets the naming code assume clean labels. |
 | Bad photos after submission | Nothing / reviewer excludes from export / reviewer deletes | **Exclude from export**, reversibly. Deleting can come later; the exclude flag already marks the photos involved. |
 | Photo size | Untouched originals / shrink on the phone | **Originals.** See how upload speed holds up. |
-| Runtime versions | Postgres 16 and Python 3.12 / the newest releases (Postgres 18, Python 3.15) / the newest our dependencies fully support | **Postgres 18 and Python 3.14** (owner's decision, 2026-11-19). Postgres 19 isn't released. Python 3.15 is a month old and uvicorn's compiled extras don't ship for it yet. Whether the chosen host offers managed Postgres 18 gets checked in the deployment plan. |
-| Production serving | A: one container, FastAPI serves the built frontend and `/api` / B: nginx container serves the built frontend and reverse-proxies `/api` to a separate backend container / C: frontend and API on separate domains | **B.** The owner has run this setup before. It mirrors the dev setup, where Vite proxies `/api`. C was ruled out because it breaks the same-origin session cookie and Origin check. See §17. |
+| Runtime versions | Postgres 16 and Python 3.12 / the newest releases (Postgres 18, Python 3.15) / the newest our dependencies fully support | **Postgres 18 and Python 3.14** (owner's decision, 2026-11-19). Postgres 19 isn't released. Python 3.15 is a month old and uvicorn's compiled extras don't ship for it yet. In production Postgres runs from the `postgres:18` image (see "Database hosting"), so no host has to offer it. |
+| Database hosting | The host's managed Postgres / Postgres in a Docker container on our own VPS, with backup scripts | **A container on the VPS** (owner's decision, 2026-12-02). The app only sees `DATABASE_URL`, so the code doesn't change. Cost: we take on what a managed database does for us: backups with a tested restore, copies kept off the VPS, and version upgrades (18 to 19 needs a dump and restore). |
+| Photo storage host | DigitalOcean Spaces / Vultr Object Storage / Cloudflare R2 | **Cloudflare R2** (owner's decision, 2026-12-02). Cost: R2 doesn't support pre-signed POST, so uploads move to pre-signed PUT, and the 30 MB cap moves to submit (§8). |
+| Production serving | A: one container, FastAPI serves the built frontend and `/api` / B: a web server container (first planned as nginx) serves the built frontend and reverse-proxies `/api` to a separate backend container / C: frontend and API on separate domains | **B.** The owner has run this setup before. It mirrors the dev setup, where Vite proxies `/api`. C was ruled out because it breaks the same-origin session cookie and Origin check. **The web server is Caddy, not nginx** (owner's decision, 2026-12-02), and Caddy also handles HTTPS on the VPS (owner's decision, 2026-12-02). See §17. |
 | Claim lifecycle | No status / reviewer-set status | **Reviewer-set status.** |
 | Time zone for the export month | One company time zone / tech's time zone | **The tech's time zone** at submission. |
 
@@ -172,6 +174,9 @@ This follows the wireframe's two intake phases.
 **Behavior**
 - **Uploads:**
   - Each original photo uploads straight to storage through a pre-signed URL as soon as it's picked.
+  - **Uploads use pre-signed PUT, not POST** (owner's decision, 2026-12-02). Cloudflare R2 doesn't support pre-signed POST. The PUT URL signs the photo's content type, so the store still refuses any other type.
+  - **The 30 MB cap is checked at submit** (owner's decision, 2026-12-02). With pre-signed POST the store enforced it, but R2's docs don't promise to enforce a size signed into a PUT URL. Submit already looks up each upload in storage, so it also refuses any photo over 30 MB. An oversized file can still land in `uploads/`, but it's never attached, and the 7-day rule deletes it. Rejected: also signing the exact size into the URL, which needs testing against a real R2 bucket.
+  - **The move to PUT is its own task, before Task 16** (owner's decision, 2026-12-02), so Task 16's end-to-end check covers it.
   - **[Proposal]** Each photo shows uploading, done or failed status, with a retry.
 - **Draft:**
   - The draft lives on the device: text fields, references to uploaded photos, descriptions and small thumbnails.
@@ -182,7 +187,7 @@ This follows the wireframe's two intake phases.
   - **No OCR in v1** (owner's decision, 2026-12-01: "a lot leaner, and mileage is much easier to enter than VIN"). Tesseract.js read the VIN from none of 2 real labels and the mileage from none of 2 odometer photos, and it filled a wrong mileage both times. A web image of a segment-display odometer gave a stray "9". A phone photo of a digital cluster showing 93040 gave "2204" (the speedometer's "220" and a stray digit); OCR never read 93040, even cropped to it and inverted. On the iPhone it took about 1.5 minutes on a noisy label. Removing it drops two packages and about 15 MB of files the app served. The mileage photo still uploads as evidence, and the tech types the mileage. Rejected: filling only a plausible mileage (OCR never saw the real number); showing the read as a suggestion (new UI for the same wrong numbers).
   - The VIN photo's barcode prefills the VIN. The field stays editable, and a failed read never blocks the tech.
   - **The app serves the reader's files itself, not a CDN** (owner's decision, 2026-11-25, made for Tesseract.js and kept for zxing-wasm). By default the phone would download them from the jsDelivr CDN on first use. Serving them from the app means no third-party code runs in the page, reading works without internet access, and the files always match the installed version.
-  - **A script copies the files** from `node_modules` into `frontend/public/barcode/` (gitignored) before `npm run dev` and `npm run build` (my proposal, accepted by the owner on 2026-11-25). Vite serves `public/` in development and copies it into the build, so nginx serves the files in production.
+  - **A script copies the files** from `node_modules` into `frontend/public/barcode/` (gitignored) before `npm run dev` and `npm run build` (my proposal, accepted by the owner on 2026-11-25). Vite serves `public/` in development and copies it into the build, so Caddy serves the files in production.
   - **Barcode reading is part of v1** (owner's decision, 2026-11-30, first planned for after v1). On the iPhone, OCR read neither of two real VIN labels: the windshield plate above, and a door-jamb sticker whose VIN is printed sideways (turned upright, OCR still dropped or misread a character). Both labels carry a barcode of the VIN (a Data Matrix on the plate, a linear barcode on the sticker), and a barcode is read exactly or not at all.
     - **The library is `zxing-wasm`, reader only** (owner's decision, 2026-11-30). It reads linear barcodes (Code 39, Code 128) and 2D codes (Data Matrix, QR). It's MIT licensed with no runtime dependencies, and its ~950 KB wasm file is served by the app like the OCR files. Rejected: `barcode-detector`, a wrapper over the same engine whose native path iPhone Safari lacks; `@zxing/library`, pure JavaScript but no longer actively developed, slower and weaker on photos.
     - **Barcode first, OCR only if it finds no VIN** (owner's decision, 2026-11-30; replaced by barcode only on 2026-12-01, below). The barcode text goes through the same VIN checks, check digit included, allowing the leading `I` some import barcodes add. Rejected: running both at once, which always costs the OCR download and work.
@@ -332,7 +337,14 @@ The screens follow the wireframe's Review layout.
 
 ## 15. Deferred and next
 
-- **Next plan, after the demo to Kim:** deploy for a pilot with Kim and techs. That means hosting (DigitalOcean or Vultr), HTTPS and a real email service (check with IT). v1 prepares for it (§17), so that plan is mostly choosing a host and setting configuration.
+- **Next plan, after the demo to Kim:** deploy for a pilot with Kim and techs. That means:
+  - a small VPS running the app containers and Postgres, with backup scripts for the database (§4);
+  - Cloudflare R2: one bucket for photos, and a separate private one for the database backups (§17);
+  - monitoring with Dozzle (§17);
+  - a domain pointing at the VPS, so Caddy can get the HTTPS certificate (§17);
+  - a real email service (check with IT).
+
+  v1 prepares for it (§17), so that plan is mostly choosing a VPS provider, setting configuration and writing the backup scripts.
 - **Entra ID sign-in.** It must land before any real data. Session length gets decided with IT at that point.
 - **Pending Kim:**
   - Whether warranty companies need their own filename patterns.
@@ -340,7 +352,7 @@ The screens follow the wireframe's Review layout.
 - **Reviewer photo deletion.** Straightforward to add later: excluded photos are already flagged. Delete adds removing the stored file and deciding who may do it.
 - **The claims search also matches the warranty company** (future enhancement; owner's decision on its form, 2026-12-01), so "assur" finds the Assurant claims. Small: one more `ILIKE` in the backend's `search_condition`, a test, and the search box's placeholder text.
   - Considered: a Company dropdown beside Status that picks one company exactly. It needs a `company` filter in the API, `listClaims` and the URL, which is more than finding claims needs.
-- Monitoring, invoices, email to techs on replies, shrinking photos before upload.
+- Invoices, email to techs on replies, shrinking photos before upload.
 
 ## 16. Left to the builder
 
@@ -351,20 +363,23 @@ The screens follow the wireframe's Review layout.
 
 ## 17. Deployment readiness
 
-v1 still runs only on the laptop (§2). This section makes sure the code it produces can later be deployed by choosing a host and setting configuration, without restructuring. Hosting, HTTPS and the email provider stay in the next plan.
+v1 still runs only on the laptop (§2). This section makes sure the code it produces can later be deployed by choosing a host and setting configuration, without restructuring. Hosting, the domain and the email provider stay in the next plan.
 
 **Production shape (owner's decision: option B in §4)**
 - Two app containers, plus the database and object storage:
-  - **`frontend`:** nginx serving the built frontend (`npm run build` output). Any path that isn't a file falls back to `index.html` so client-side routes work. `/api/` is reverse-proxied to the backend. It's the only container the outside world reaches.
-  - **`backend`:** FastAPI under uvicorn. It's reachable only from nginx, on the internal network, never published on a host port.
-- Photos never pass through nginx: they upload and download straight to object storage through pre-signed URLs. The photo zip export does pass through nginx.
+  - **`frontend`:** Caddy serving the built frontend (`npm run build` output). Any path that isn't a file falls back to `index.html` so client-side routes work. `/api/` is reverse-proxied to the backend. It's the only container the outside world reaches.
+  - **`backend`:** FastAPI under uvicorn. It's reachable only from Caddy, on the internal network, never published on a host port.
+- Photos never pass through Caddy: they upload and download straight to object storage through pre-signed URLs. The photo zip export does pass through Caddy.
 - Development is unchanged: Vite's dev server with its `/api` proxy, plus `uvicorn --reload`.
 
 **[Proposal] Details of the production shape**
-- **Images are built in multiple stages.** The frontend image is Node for the build, then `nginx:alpine` with only the built files and `nginx.conf`. The backend image is `python:3.14-slim` installing from the lockfile.
-- **The images don't handle HTTPS.** nginx listens on plain HTTP inside the container. HTTPS is added in front by the deployment plan, either with certbot on the host or with the host's load balancer. The images stay the same either way.
-- **nginx settings:** a longer read timeout on `/api/` for large zip exports, response buffering off for the export so the zip streams, and long-lived caching only on Vite's content-hashed `assets/` files, never on `index.html`.
-- **Proxy headers:** uvicorn runs with `--proxy-headers`, trusting forwarded headers. That's safe because only nginx can reach the backend.
+- **Images are built in multiple stages.** The frontend image is Node for the build, then the official `caddy` image with only the built files and the `Caddyfile`. The backend image is `python:3.14-slim` installing from the lockfile.
+- **Caddy handles HTTPS** (owner's decision, 2026-12-02). The Caddyfile takes its site address from a setting, so the image is the same everywhere:
+  - On the laptop the address is `:80`, so Caddy serves plain HTTP, as the iPhone over Wi-Fi needs.
+  - On the VPS it's the domain. Caddy gets a Let's Encrypt certificate, renews it, and redirects HTTP to HTTPS. That needs the domain's DNS pointing at the VPS, ports 80 and 443 open, and a persistent volume for Caddy's data, so certificates survive restarts.
+  - Rejected: plain HTTP in the container with certbot or a load balancer in front, which gives up Caddy's main advantage on a single VPS.
+- **Caddy settings:** long-lived caching only on Vite's content-hashed `assets/` files, never on `index.html`. The zip export needs nothing special. Caddy passes on a response of unknown length as it arrives, and has no write timeout by default (Caddy's docs, checked 2026-12-02).
+- **Proxy headers:** uvicorn runs with `--proxy-headers`, trusting forwarded headers. That's safe because only Caddy can reach the backend. Caddy passes `Host` through and sets `X-Forwarded-For` and `X-Forwarded-Proto` itself.
 - **One uvicorn worker.** Reviewer email runs as an in-process background task (§11), which is fine for a single instance at pilot scale.
 - **Migrations run before the server starts,** in the backend container's entrypoint (`alembic upgrade head`, then uvicorn). That's safe with one instance. Running several instances would need a separate migration step.
 - **A Compose profile runs the production setup locally.** `docker compose --profile app up --build` builds and runs both app containers against the local Postgres, SeaweedFS and Mailpit, so the production setup is exercised before any host is involved. The plain `docker compose up -d` still starts only the dev services.
@@ -383,8 +398,8 @@ v1 still runs only on the laptop (§2). This section makes sure the code it prod
 - **A backend command, `python -m app.setup_bucket`,** makes the bucket match what the app needs:
   - creates it if it's missing;
   - applies the 7-day expiry on `uploads/`;
-  - applies a CORS rule allowing `ALLOWED_ORIGINS` to POST uploads and GET downloads.
-- It's safe to run repeatedly. Dev runs it against SeaweedFS, and the deployment plan runs it once against DigitalOcean Spaces or Vultr.
+  - applies a CORS rule allowing `ALLOWED_ORIGINS` to PUT uploads and GET downloads.
+- It's safe to run repeatedly. Dev runs it against SeaweedFS, and the deployment plan runs it once against Cloudflare R2. R2's docs list both rule calls as supported, and the deployment plan checks that they took effect.
 - If a store doesn't support per-bucket CORS rules, the command logs that and carries on.
 
 **[Proposal] Reproducible builds**
@@ -409,5 +424,10 @@ v1 still runs only on the laptop (§2). This section makes sure the code it prod
 - `GET /api/health` also checks the database connection. It returns 503 if the database is unreachable, so a host or load balancer can tell when the app is down.
 
 **Not in v1 (deployment plan)**
-- Choosing the host, setting up HTTPS and the domain, the production email provider, backups, and monitoring.
+- Choosing the VPS provider, the domain (Caddy then handles HTTPS), the production email provider, and monitoring.
+- **Backup scripts for Postgres** (§4, "Database hosting"). A restore must be tested.
+  - **Copies go to a separate private R2 bucket with its own keys** (owner's decision, 2026-12-02), so the app's keys can't read them. Once real claims come in, the backups hold customer data. Rejected: copies on the VPS, which are lost with it; the photo bucket, which the app's keys can read.
+- **Monitoring with Dozzle** (owner's decision, 2026-12-02), a web viewer for the containers' logs that can also send alerts. It reads what the containers print, so v1 needs nothing new. Still keep phone numbers and addresses out of logs, because Dozzle shows them in a browser. For the deployment plan (Dozzle's docs, checked 2026-12-02):
+  - **Dozzle has no login by default,** and it reads the Docker socket, which controls every container on the VPS. It must not be reachable from the internet without a login. How it's reached is the owner's call there: for example, an SSH tunnel, or behind Caddy with Dozzle's own login.
+  - **Its alerts** (a container stopping, a log line matching a pattern) go out through webhooks, so they need a destination.
 - Entra ID sign-in, which must land before the pilot takes real claims (§6).

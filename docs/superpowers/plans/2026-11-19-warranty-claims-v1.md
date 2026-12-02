@@ -7,18 +7,19 @@
 **Architecture:**
 - **Frontend and API:** a React + Vite + TypeScript single-page app (shadcn/ui, light and dark themes) calls a FastAPI JSON API under `/api` on the same origin. In development, Vite proxies `/api` to the backend.
 - **Database:** PostgreSQL stores users, sessions, claims, photos, chat messages and read state. Claims use real columns plus a jsonb `form_data` column.
-- **Photos:** the browser uploads them straight to S3-compatible storage through pre-signed POSTs. On submit, the backend moves them under the claim.
-- **OCR:** runs in the browser (Tesseract.js).
+- **Photos:** the browser uploads them straight to S3-compatible storage through pre-signed PUTs (POSTs until Task 15b: Cloudflare R2 has no pre-signed POST). On submit, the backend moves them under the claim.
+- **Photo reading:** the VIN photo's barcode is read in the browser (zxing-wasm). No OCR: Task 14c removed it.
 - **VIN decoding:** goes through the backend to NHTSA vPIC.
 - **Reviewer email:** sent over SMTP to a local mail catcher.
-- **Production shape (prepared, not deployed):** an nginx container serves the built frontend and reverse-proxies `/api/` to a separate backend container, which is never published on a host port. Task 17 builds both images and runs them locally under a Compose profile.
+- **Production shape (prepared, not deployed):** a Caddy container serves the built frontend and reverse-proxies `/api/` to a separate backend container, which is never published on a host port. In production Caddy also handles HTTPS. Task 17 builds both images and runs them locally under a Compose profile.
+- **Production hosting (deployment plan, design §15):** a small VPS runs the containers and Postgres; photos and database backups go to Cloudflare R2; Dozzle shows the logs.
 
 **Tech Stack:**
 - **Backend:** Python 3.14 managed by `uv` (committed `uv.lock`), FastAPI, Uvicorn, SQLAlchemy 2, Pydantic 2, pydantic-settings, Alembic, psycopg 3, boto3, httpx, pytest, moto.
-- **Frontend:** Node 22+, React, Vite, TypeScript, Tailwind CSS, shadcn/ui, React Router, TanStack Query, Tesseract.js, Vitest, React Testing Library.
-- **Docker Compose:** Postgres 18, SeaweedFS (S3-compatible), Mailpit. The `app` profile adds the production `frontend` (nginx) and `backend` containers.
+- **Frontend:** Node 22+, React, Vite, TypeScript, Tailwind CSS, shadcn/ui, React Router, TanStack Query, zxing-wasm, Vitest, React Testing Library.
+- **Docker Compose:** Postgres 18, SeaweedFS (S3-compatible), Mailpit. The `app` profile adds the production `frontend` (Caddy) and `backend` containers.
 
-**Spec:** `docs/superpowers/specs/2026-11-19-warranty-claims-design.md`, approved 2026-11-19. It builds on `warranty_wireframe_v2.excalidraw`.
+**Spec:** `docs/superpowers/specs/2026-11-19-warranty-claims-design.md`, approved 2026-11-19, amended 2026-12-02 with the hosting decisions. It builds on `warranty_wireframe_v2.excalidraw`.
 
 **Where to run:** the owner's personal laptop, which has Node and Docker. Never commit or copy the sample invoice PDF (`ASSURANT.*.pdf`): it holds real customer data.
 
@@ -34,7 +35,7 @@
 - `APP_ENV` is `development` (default) or `production`. In production the backend refuses to start on unsafe settings (Task 1).
 - Tests build the database from the Alembic migrations, never `create_all` (Task 2).
 - Bucket setup (creation, `uploads/` expiry, CORS) lives in `python -m app.setup_bucket`, not in `mc` commands (Task 4).
-- Outside development, only nginx is reachable. The backend container publishes no host port.
+- Outside development, only Caddy is reachable. The backend container publishes no host port.
 
 **API and test data**
 - All API routes live under `/api`. The frontend only calls relative `/api/...` paths.
@@ -52,6 +53,7 @@
 
 **Photos and storage**
 - Photo types are `image/jpeg` or `image/png` only, at most 30 MB each.
+- Uploads are pre-signed PUTs with the `Content-Type` signed, and submit refuses a photo over 30 MB (Task 15b, design §8). Before Task 15b they were pre-signed POSTs, whose policy held both limits.
 - Photos upload exactly as the browser provides them: no resizing or re-encoding. With `accept="image/jpeg,image/png"` on the file input, iOS Safari hands over full-resolution JPEGs instead of HEIC.
 - Storage keys:
   - Uploads land at `uploads/{user_id}/{uuid}.{ext}`.
@@ -128,8 +130,9 @@ Tasks are built in order and one at a time. After each task there's a review wit
 | 14b. VIN barcode and photo-read hints | In the browser | Barcode first, then OCR; the hint; a newer pick wins; then the iPhone |
 | 14c. Remove OCR | Summary | What's deleted, and that nothing else used it; then a mileage photo on the iPhone |
 | 15. Claims list | In the browser | Unread markers and search |
+| 15b. Uploads by pre-signed PUT | Walk-through | Why PUT; what the URL signs and what submit checks; the phone's size check; then the iPhone |
 | 16. Claim detail, and the end-to-end check | In the browser | One panel at a time: fields, photos, chat, export |
-| 17. Production containers | Walk-through | `nginx.conf`, the backend entrypoint, and what's reachable from outside |
+| 17. Production containers | Walk-through | The `Caddyfile`, the backend entrypoint, and what's reachable from outside |
 
 ---
 
@@ -163,7 +166,7 @@ backend/
   tests/conftest.py, tests/test_*.py
 frontend/
   vite.config.ts  components.json  package-lock.json  src/main.tsx  src/App.tsx  src/index.css
-  Dockerfile  .dockerignore  nginx.conf                (Task 17)
+  Dockerfile  .dockerignore  Caddyfile                 (Task 17)
   src/components/ui/     shadcn components (generated)
   src/components/        NavBar.tsx TestModeBanner.tsx ThemeToggle.tsx PhotoSlot.tsx
   src/theme/             ThemeProvider.tsx
@@ -559,6 +562,8 @@ git commit -m "feat: anonymous sessions with role picker and current-user checks
 ---
 
 ### Task 4: Photo storage and upload URLs
+
+**Changed 2026-12-02 by Task 15b (design §8):** uploads are pre-signed PUTs, because Cloudflare R2 has no pre-signed POST. `presign_upload` drops `max_bytes`, `UploadOut` carries `headers` instead of `fields`, and the CORS rule allows PUT instead of POST. Below is Task 4 as built.
 
 **Files:**
 - Create: `backend/app/storage.py`, `backend/app/uploads.py`, `backend/app/setup_bucket.py`.
@@ -1805,6 +1810,8 @@ git commit -m "feat: VIN and mileage extraction from OCR text"
 - **Done when the task opened (2026-11-25):** this task doesn't call `GET /api/options` (Task 14 does). Test descriptions use `Wheel RF`, and `description` stays a string, `""` until a label is picked.
 - **Moved to Tasks 14 and 16:** disabling Submit and Add photos while they send (see those tasks).
 
+**Changed 2026-12-02 by Task 15b (design §8):** `uploadPhoto` PUTs the file with `ticket.headers` instead of POSTing a `FormData`, and refuses a photo over 30 MB before asking for a URL. Below is Task 13 as built.
+
 **Files:**
 - Create: `src/intake/draft.ts`, `src/intake/useIntakeDraft.ts`, `src/photos/image.ts`, `src/photos/upload.ts`, `src/test/fixtures.ts` (`draftPhoto`; Task 14 adds `filledDraft`).
 - Modify: `src/api/client.ts` (`requestUpload`) and `src/api/types.ts`.
@@ -2605,6 +2612,121 @@ git commit -m "feat: claims list with search, status filter and unread markers"
 
 ---
 
+### Task 15b: Uploads by pre-signed PUT
+
+**Added 2026-12-02 (design §3, §8).** Photos go to Cloudflare R2 in production, and R2 doesn't support pre-signed POST. Uploads move to pre-signed PUT. The PUT URL signs the photo's `Content-Type`, so storage still refuses any other type. The 30 MB cap, which the POST policy made storage enforce, moves to submit. This task comes before Task 16, so Task 16's end-to-end check covers it.
+
+**Files:**
+- Modify (backend): `app/storage.py`, `app/uploads.py`, `app/setup_bucket.py`, `app/photos/attach.py`, and the two routes that call `attach_photos` (`app/claims/routes.py`, `app/photos/routes.py`).
+- Modify (frontend): `src/api/types.ts`, `src/photos/upload.ts`.
+- Test: `backend/tests/test_storage.py`, `test_uploads.py`, `test_setup_bucket.py`, `test_claims_create.py`; `frontend/src/photos/upload.test.ts`.
+
+**Interfaces:**
+- **`app/storage.py`:**
+  - `@dataclass PresignedUpload(url: str, headers: dict[str, str])`, replacing `fields`.
+  - `presign_upload(key: str, content_type: str, expires_in: int = 900) -> PresignedUpload`. It calls `generate_presigned_url("put_object", Params={"Bucket": ..., "Key": key, "ContentType": content_type}, ExpiresIn=expires_in)` and returns `headers={"Content-Type": content_type}`. boto3 signs the content type into the URL (it's listed in `X-Amz-SignedHeaders`), so a PUT with another type fails the signature. `max_bytes` is gone.
+- **`app/uploads.py`:** `POST /api/uploads` returns 201 `UploadOut{key, url, headers}`.
+  - **[Proposal]** `headers` holds exactly what the browser must send with the PUT, as `fields` did for the POST, so the backend alone decides what's signed. The alternative is `{key, url}`, with the frontend sending `file.type` itself. That's one field less, but the frontend then has to know what the backend signed.
+- **`app/setup_bucket.py`:** the CORS rule's `AllowedMethods=["GET", "PUT"]`.
+- **`app/photos/attach.py`:** `attach_photos(db, storage, claim, refs, user, max_bytes: int)`.
+  - In the first loop, after `head`, a photo whose size is over `max_bytes` gets **[Proposal]** 422 "Photo is too large". The check runs before any copy, so a refused submit moves nothing.
+  - `max_bytes` has no default, so a caller that forgets it fails loudly. Both routes pass `settings.MAX_UPLOAD_BYTES`; `add_photos` gains `settings: Settings = Depends(get_settings)`.
+  - An empty file is no longer refused (the POST range started at 1 byte). **[Proposal]** Leave it: it's rare and harmless.
+- **`src/api/types.ts`:** `UploadTicket { key: string; url: string; headers: Record<string, string> }`.
+- **`src/photos/upload.ts`:**
+  - `uploadPhoto` sends `fetch(ticket.url, { method: "PUT", headers: ticket.headers, body: file })`, then resolves to `ticket.key` and throws on a non-2xx response, as before.
+  - **[Proposal]** `MAX_PHOTO_BYTES = 30_000_000` and `class PhotoTooLargeError extends Error`, thrown before any request, like `UnsupportedPhotoError`. With POST, storage refused an oversized photo during its upload, so the photo showed as failed right away. Without this check it would upload fine and fail only at submit, without saying which photo. The number repeats the backend's `MAX_UPLOAD_BYTES`, as `ALLOWED_PHOTO_TYPES` repeats its types.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+# backend/tests/test_storage.py: update the endpoint test's presign_upload call (no max_bytes), and add
+from urllib.parse import parse_qs, urlparse
+
+def test_upload_url_signs_the_content_type():
+    s = build_storage(Settings(S3_ENDPOINT_URL="http://192.168.1.50:9000"))
+    upload = s.presign_upload("uploads/1/a.jpg", "image/jpeg")
+    signed = parse_qs(urlparse(upload.url).query)["X-Amz-SignedHeaders"][0].split(";")
+    assert "content-type" in signed
+    assert upload.headers == {"Content-Type": "image/jpeg"}
+```
+
+```python
+# backend/tests/test_uploads.py: test_upload_url_for_jpeg's last line becomes
+    assert body["headers"] == {"Content-Type": "image/jpeg"}
+# and test_size_limit_in_policy is deleted: there's no policy, and submit tests the cap.
+```
+
+```python
+# backend/tests/test_setup_bucket.py: the CORS assertion expects {"GET", "PUT"}.
+```
+
+```python
+# backend/tests/test_claims_create.py
+def test_photo_over_the_size_cap_rejected(
+    tech_client, claim_payload, tech, put_upload, storage, app, settings, db
+):
+    # put_upload's default fake photo is 15 bytes: exactly this cap, so it's allowed.
+    app.state.settings = settings.model_copy(update={"MAX_UPLOAD_BYTES": 15})
+    payload = claim_payload(tech)
+    payload["photos"][1]["key"] = put_upload(tech, body=b"x" * 16)
+    r = tech_client.post("/api/claims", json=payload)
+    assert r.status_code == 422 and r.json()["detail"] == "Photo is too large"
+    assert db.query(Claim).count() == 0
+    assert storage.client.list_objects_v2(Bucket=storage.bucket, Prefix="claims/")["KeyCount"] == 0
+```
+
+```ts
+// frontend/src/photos/upload.test.ts: replaces "posts the fields, then the file, to the pre-signed URL".
+// The storage-rejection test's ticket gets `headers: {}` instead of `fields: {}`.
+test("puts the file to the pre-signed URL with the signed headers", async () => {
+  const url = "http://192.168.1.50:9000/warranty-photos/uploads/7/x.jpg?X-Amz-Signature=s";
+  vi.mocked(requestUpload).mockResolvedValue({ key: "uploads/7/x.jpg", url, headers: { "Content-Type": "image/jpeg" } });
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+  await expect(uploadPhoto(jpeg)).resolves.toBe("uploads/7/x.jpg");
+  expect(requestUpload).toHaveBeenCalledWith({ content_type: "image/jpeg", filename: "IMG_1.jpg" });
+  expect(fetchMock).toHaveBeenCalledWith(url, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: jpeg });
+});
+
+test("rejects a photo over 30 MB before asking for a URL", async () => {
+  const big = new File(["x"], "big.jpg", { type: "image/jpeg" });
+  Object.defineProperty(big, "size", { value: MAX_PHOTO_BYTES + 1 });
+  await expect(uploadPhoto(big)).rejects.toBeInstanceOf(PhotoTooLargeError);
+  expect(requestUpload).not.toHaveBeenCalled();
+});
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `uv run pytest tests/test_storage.py tests/test_uploads.py tests/test_setup_bucket.py tests/test_claims_create.py -v` in `backend/`, and `npm test -- upload` in `frontend/`.
+Expected: failures on `presign_upload`'s signature, `headers`, the CORS methods and the size cap; the frontend tests fail on the missing exports and the POST.
+
+- [ ] **Step 3: Implement per Interfaces.**
+
+- [ ] **Step 4: Run everything**
+
+Run: `uv run pytest`, `uv run ruff format . && uv run ruff check --fix .` in `backend/`; `npm test`, `npx tsc -b` and `npm run lint` in `frontend/`.
+Expected: all pass.
+
+- [ ] **Step 5: Update the dev bucket's CORS rule**
+
+Run: `uv run python -m app.setup_bucket` in `backend/`. SeaweedFS's CORS rule still allows POST only, so the browser's PUT would be refused until this runs.
+
+- [ ] **Step 6: Check against SeaweedFS**
+  - A PUT with another type is refused, and one with the signed type works. In `backend/`:
+    `uv run python -c "import httpx; from app.config import Settings; from app.storage import build_storage; u = build_storage(Settings()).presign_upload('uploads/0/check.jpg', 'image/jpeg'); print(httpx.put(u.url, headers={'Content-Type': 'image/png'}, content=b'x').status_code, httpx.put(u.url, headers=u.headers, content=b'x').status_code)"`
+    Expected: `403 200`. If SeaweedFS answers 200 to the first, note it: R2's docs say R2 refuses it, and the deployment plan checks that on R2. The test object expires with `uploads/`.
+  - On the iPhone, file a claim with a few photos: each uploads, and the claim submits.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add backend/app backend/tests frontend/src
+git commit -m "feat: upload photos by pre-signed PUT, which Cloudflare R2 supports"
+```
+
+---
+
 ### Task 16: Claim detail, and the end-to-end check
 
 **Changed 2026-11-23 (design §8, §14):** damage descriptions are a searchable dropdown of `damage_labels`, not a text input, and warranty company suggestions come from `warranty_companies`, filtered on the phone. Both lists come from `GET /api/options`, which replaces `GET /api/warranty-companies`. When this task opens, its interfaces and tests change to match, and description values such as `Wheel.RF` become labels such as `Wheel RF`.
@@ -2786,10 +2908,12 @@ git commit -m "feat: claim detail with reviewer edits, photo export and chat"
 
 ### Task 17: Production containers
 
-Carries out design §17's production shape: an nginx `frontend` container and a `backend` container, run locally under the Compose `app` profile. Hosting and HTTPS stay in the deployment plan.
+**Changed 2026-12-02 (design §4, §17):** Caddy replaces nginx, and in production it also handles HTTPS. The Caddyfile takes its site address from `SITE_ADDRESS`. Here that's `:80`, for plain HTTP. On the VPS it's the domain, and Caddy gets the certificate (deployment plan). Caddy streams the zip export and has no write timeout by default, so the export needs no special settings.
+
+Carries out design §17's production shape: a Caddy `frontend` container and a `backend` container, run locally under the Compose `app` profile. Hosting and the domain stay in the deployment plan.
 
 **Files:**
-- Create: `backend/Dockerfile`, `backend/.dockerignore`, `backend/docker-entrypoint.sh`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/nginx.conf`.
+- Create: `backend/Dockerfile`, `backend/.dockerignore`, `backend/docker-entrypoint.sh`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/Caddyfile`.
 - Modify: `docker-compose.yml`, `.env.example` (adds `LAN_IP`), `README.md`, `CLAUDE.md` (Commands).
 - Test: the verification steps below. No automated tests: everything this task adds is configuration, and the app behavior behind it is already tested.
 
@@ -2803,18 +2927,35 @@ Carries out design §17's production shape: an nginx `frontend` container and a 
 - **`docker-entrypoint.sh`:** `set -e`, then `alembic upgrade head`, then `exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips="*" --workers 1`. Trusting every forwarder is safe only because the container publishes no port.
 - **Frontend image (`frontend/Dockerfile`):**
   - Build stage `node:22-alpine`: `npm ci`, then `npm run build`.
-  - Final stage `nginx:<stable>-alpine`, with the tag pinned at build time. It holds only `dist/` (to `/usr/share/nginx/html`) and `nginx.conf` (to `/etc/nginx/conf.d/default.conf`).
+  - Final stage `caddy:<version>-alpine`, with the tag pinned at build time. It holds only `dist/` (to `/srv`) and the `Caddyfile` (to `/etc/caddy/Caddyfile`).
   - `.dockerignore`: `node_modules`, `dist`, `coverage`.
-- **`nginx.conf`:** one `server` listening on plain HTTP port 80.
-  - `location /api/`: `proxy_pass http://backend:8000;`, with `Host $host`, `X-Forwarded-For $proxy_add_x_forwarded_for` and `X-Forwarded-Proto $scheme`, plus `proxy_read_timeout 300s`.
-  - `location ~ ^/api/claims/\d+/photos/export$`: the same proxy settings plus `proxy_buffering off;`, so the zip streams.
-  - `location /assets/`: `Cache-Control: public, max-age=31536000, immutable`. Vite gives these files content-hashed names.
-  - `location = /index.html`: `Cache-Control: no-cache`.
-  - `location /`: `try_files $uri /index.html;`, so client routes like `/claims/7` load the app.
+- **`Caddyfile`:**
+
+  ```
+  {$SITE_ADDRESS} {
+  	# The API. Caddy passes Host through and sets X-Forwarded-For and X-Forwarded-Proto.
+  	handle /api/* {
+  		reverse_proxy backend:8000
+  	}
+
+  	# The app. Vite's content-hashed assets/ files are cached for a year. Everything else,
+  	# including index.html served for client routes like /claims/7, is checked on every load.
+  	handle {
+  		root * /srv
+  		@assets path /assets/*
+  		header @assets Cache-Control "public, max-age=31536000, immutable"
+  		@notAssets not path /assets/*
+  		header @notAssets Cache-Control "no-cache"
+  		try_files {path} /index.html
+  		file_server
+  	}
+  }
+  ```
+
 - **`docker-compose.yml`:** existing services are unchanged. These are added, all with `profiles: ["app"]`:
   - `setup-bucket`: the backend image, with `entrypoint: ["python", "-m", "app.setup_bucket"]`; depends on `seaweedfs`.
   - `backend`: builds `./backend`, with **no `ports`**. Depends on `postgres` (`service_healthy`) and `setup-bucket` (`service_completed_successfully`).
-  - `frontend`: builds `./frontend`, `ports: ["8080:80"]`, depends on `backend`.
+  - `frontend`: builds `./frontend`, `ports: ["8080:80"]`, `SITE_ADDRESS=:80`, depends on `backend`. A named volume `caddy-data` is mounted at `/data`, where Caddy keeps certificates. Plain HTTP doesn't use it, but production needs it (design §17), so the file stays the same.
   - Environment for `backend` and `setup-bucket`:
     - `APP_ENV=development`, because this runs over plain HTTP with dev credentials.
     - `DATABASE_URL=postgresql+psycopg://warranty:warranty@postgres:5432/warranty` and `SMTP_HOST=mailpit`.
@@ -2822,7 +2963,7 @@ Carries out design §17's production shape: an nginx `frontend` container and a 
     - `S3_ENDPOINT_URL=http://${LAN_IP}:9000`.
   - **Why the LAN IP:** the browser and the backend container must use the same S3 address, because the address is part of a pre-signed URL's signature. `seaweedfs:8333` only works inside Docker, and `localhost` means something different inside the container. The laptop's LAN IP works from both, and from the iPhone.
 
-- [ ] **Step 1: Write both Dockerfiles, both `.dockerignore` files, the entrypoint and `nginx.conf` per Interfaces.**
+- [ ] **Step 1: Write both Dockerfiles, both `.dockerignore` files, the entrypoint and the `Caddyfile` per Interfaces.**
 
 - [ ] **Step 2: Add the `app` profile to `docker-compose.yml`, and `LAN_IP=` (with a comment) to the root `.env.example`.**
 
@@ -2831,12 +2972,11 @@ Carries out design §17's production shape: an nginx `frontend` container and a 
 Run: stop any dev `uvicorn` and `npm run dev`, set `LAN_IP` in the root `.env`, then `docker compose --profile app up --build -d`
 Expected: `setup-bucket` exits 0, and `backend` and `frontend` are running (`docker compose --profile app ps`).
 
-- [ ] **Step 4: Check nginx's routing and caching**
+- [ ] **Step 4: Check Caddy's routing and caching**
 
 Run each against `http://<LAN-IP>:8080`:
 - `curl -s .../api/health` → `{"status":"ok"}`.
-- `curl -sI .../claims/7` → `200` with `Content-Type: text/html`.
-- `curl -sI .../index.html` → `Cache-Control: no-cache`.
+- `curl -sI .../claims/7` → `200` with `Content-Type: text/html` and `Cache-Control: no-cache`.
 - `curl -sI .../assets/<any built file>` → `Cache-Control: public, max-age=31536000, immutable`.
 - `docker compose --profile app port backend 8000` → an error or empty output: the backend has no host port.
 
@@ -2849,16 +2989,16 @@ Expected: exits non-zero before migrating, with an error naming `SESSION_COOKIE_
   1. On the iPhone, open `http://<LAN-IP>:8080`, pick Tech and file a claim with a few photos.
   2. On the laptop, at the same address, pick Reviewer.
   3. Open the claim from the Mailpit link: the link uses port 8080.
-  4. Download all photos: the zip arrives complete and named per the convention.
+  4. Download all photos: the zip arrives complete and named per the convention. This is also the check that Caddy streams it.
   5. Run `docker compose --profile app down`, then `up -d` again: the claim and photos are still there, and migrations rerun as a no-op.
 
 - [ ] **Step 7: Update the docs**
-  - **`README.md`:** a "Running the production containers locally" section covering `LAN_IP`, the up/down commands, port 8080, and that only nginx is exposed.
+  - **`README.md`:** a "Running the production containers locally" section covering `LAN_IP`, the up/down commands, port 8080, and that only Caddy is exposed.
   - **`CLAUDE.md` Commands:** add `docker compose --profile app up --build` as the production-like run.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add backend/Dockerfile backend/.dockerignore backend/docker-entrypoint.sh frontend/Dockerfile frontend/.dockerignore frontend/nginx.conf docker-compose.yml .env.example README.md CLAUDE.md
-git commit -m "chore: production containers with nginx in front of the backend"
+git add backend/Dockerfile backend/.dockerignore backend/docker-entrypoint.sh frontend/Dockerfile frontend/.dockerignore frontend/Caddyfile docker-compose.yml .env.example README.md CLAUDE.md
+git commit -m "chore: production containers with Caddy in front of the backend"
 ```
