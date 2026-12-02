@@ -2626,16 +2626,16 @@ git commit -m "feat: claims list with search, status filter and unread markers"
   - `@dataclass PresignedUpload(url: str, headers: dict[str, str])`, replacing `fields`.
   - `presign_upload(key: str, content_type: str, expires_in: int = 900) -> PresignedUpload`. It calls `generate_presigned_url("put_object", Params={"Bucket": ..., "Key": key, "ContentType": content_type}, ExpiresIn=expires_in)` and returns `headers={"Content-Type": content_type}`. boto3 signs the content type into the URL (it's listed in `X-Amz-SignedHeaders`), so a PUT with another type fails the signature. `max_bytes` is gone.
 - **`app/uploads.py`:** `POST /api/uploads` returns 201 `UploadOut{key, url, headers}`.
-  - **[Proposal]** `headers` holds exactly what the browser must send with the PUT, as `fields` did for the POST, so the backend alone decides what's signed. The alternative is `{key, url}`, with the frontend sending `file.type` itself. That's one field less, but the frontend then has to know what the backend signed.
+  - **`headers` holds exactly what the browser must send** (owner's decision, 2026-12-02) with the PUT, as `fields` did for the POST, so the backend alone decides what's signed. The alternative is `{key, url}`, with the frontend sending `file.type` itself. That's one field less, but the frontend then has to know what the backend signed.
 - **`app/setup_bucket.py`:** the CORS rule's `AllowedMethods=["GET", "PUT"]`.
 - **`app/photos/attach.py`:** `attach_photos(db, storage, claim, refs, user, max_bytes: int)`.
-  - In the first loop, after `head`, a photo whose size is over `max_bytes` gets **[Proposal]** 422 "Photo is too large". The check runs before any copy, so a refused submit moves nothing.
+  - In the first loop, after `head`, a photo whose size is over `max_bytes` gets 422 "Photo is too large" (owner's decision, 2026-12-02). The check runs before any copy, so a refused submit moves nothing.
   - `max_bytes` has no default, so a caller that forgets it fails loudly. Both routes pass `settings.MAX_UPLOAD_BYTES`; `add_photos` gains `settings: Settings = Depends(get_settings)`.
-  - An empty file is no longer refused (the POST range started at 1 byte). **[Proposal]** Leave it: it's rare and harmless.
+  - An empty file is no longer refused (the POST range started at 1 byte). Left as is (owner's decision, 2026-12-02): it's rare and harmless.
 - **`src/api/types.ts`:** `UploadTicket { key: string; url: string; headers: Record<string, string> }`.
 - **`src/photos/upload.ts`:**
   - `uploadPhoto` sends `fetch(ticket.url, { method: "PUT", headers: ticket.headers, body: file })`, then resolves to `ticket.key` and throws on a non-2xx response, as before.
-  - **[Proposal]** `MAX_PHOTO_BYTES = 30_000_000` and `class PhotoTooLargeError extends Error`, thrown before any request, like `UnsupportedPhotoError`. With POST, storage refused an oversized photo during its upload, so the photo showed as failed right away. Without this check it would upload fine and fail only at submit, without saying which photo. The number repeats the backend's `MAX_UPLOAD_BYTES`, as `ALLOWED_PHOTO_TYPES` repeats its types.
+  - **`MAX_PHOTO_BYTES = 30_000_000` and `class PhotoTooLargeError extends Error`** (owner's decision, 2026-12-02), thrown before any request, like `UnsupportedPhotoError`. With POST, storage refused an oversized photo during its upload, so the photo showed as failed right away. Without this check it would upload fine and fail only at submit, without saying which photo. The number repeats the backend's `MAX_UPLOAD_BYTES`, as `ALLOWED_PHOTO_TYPES` repeats its types.
 
 - [ ] **Step 1: Write the failing tests**
 

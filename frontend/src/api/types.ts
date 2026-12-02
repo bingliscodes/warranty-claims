@@ -13,11 +13,14 @@ export interface Me {
 
 export type PhotoKind = "vin" | "mileage" | "damage";
 
-/** Permission to POST one photo straight to storage. `key` is where it will land. */
+/**
+ * Permission to PUT one photo straight to storage. `key` is where it will land. Send
+ * `headers` with the PUT exactly as given: they're part of the URL's signature.
+ */
 export interface UploadTicket {
   key: string;
   url: string;
-  fields: Record<string, string>;
+  headers: Record<string, string>;
 }
 
 // Claims (Task 6's POST /api/claims and the claim it answers with).

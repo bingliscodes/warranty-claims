@@ -15,7 +15,12 @@ logger = logging.getLogger(__name__)
 
 
 def attach_photos(
-    db: Session, storage: PhotoStorage, claim: Claim, refs: list[PhotoRef], user: User
+    db: Session,
+    storage: PhotoStorage,
+    claim: Claim,
+    refs: list[PhotoRef],
+    user: User,
+    max_bytes: int,
 ) -> list[Photo]:
     """Copy each referenced upload into claims/{claim.id}/ and add a Photo row for it.
 
@@ -23,6 +28,7 @@ def attach_photos(
     delete_uploads() once the commit has succeeded.
     """
     not_found = HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Photo upload not found")
+    too_large = HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Photo is too large")
     photo_to_object_info_map = {}
     extensions = "|".join(EXTENSIONS.values())
     upload_key = re.compile(rf"uploads/{user.id}/[0-9a-f]{{32}}\.({extensions})")
@@ -33,6 +39,10 @@ def attach_photos(
         head = storage.head(ref.key)
         if head is None:
             raise not_found
+
+        if head.size > max_bytes:
+            raise too_large
+
         photo_to_object_info_map[ref.key] = head
 
     photos = []

@@ -48,7 +48,7 @@ def ensure_bucket(storage: PhotoStorage, region: str, allowed_origins: list[str]
                 "CORSRules": [
                     {
                         "AllowedOrigins": allowed_origins,
-                        "AllowedMethods": ["GET", "POST"],
+                        "AllowedMethods": ["GET", "PUT"],
                         "AllowedHeaders": ["*"],
                         "ExposeHeaders": ["ETag"],
                         "MaxAgeSeconds": 3000,

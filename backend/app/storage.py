@@ -13,7 +13,7 @@ from app.config import Settings
 @dataclass
 class PresignedUpload:
     url: str
-    fields: dict[str, str]
+    headers: dict[str, str]  # sent with the PUT exactly as given: they're part of the signature
 
 
 @dataclass
@@ -27,17 +27,15 @@ class PhotoStorage:
         self.client = client
         self.bucket = bucket
 
-    def presign_upload(
-        self, key: str, content_type: str, max_bytes: int, expires_in: int = 900
-    ) -> PresignedUpload:
-        result = self.client.generate_presigned_post(
-            Bucket=self.bucket,
-            Key=key,
-            Fields={"Content-Type": content_type},
-            Conditions=[{"Content-Type": content_type}, ["content-length-range", 1, max_bytes]],
+    def presign_upload(self, key: str, content_type: str, expires_in: int = 900) -> PresignedUpload:
+        """A pre-signed PUT. The content type is signed, so storage refuses any other type.
+        Nothing limits the size here: submit checks it (design §8)."""
+        url = self.client.generate_presigned_url(
+            "put_object",
+            Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type},
             ExpiresIn=expires_in,
         )
-        return PresignedUpload(url=result["url"], fields=result["fields"])
+        return PresignedUpload(url=url, headers={"Content-Type": content_type})
 
     def presign_download(
         self, key: str, download_name: str | None = None, expires_in: int = 900

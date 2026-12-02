@@ -176,6 +176,7 @@ This follows the wireframe's two intake phases.
   - Each original photo uploads straight to storage through a pre-signed URL as soon as it's picked.
   - **Uploads use pre-signed PUT, not POST** (owner's decision, 2026-12-02). Cloudflare R2 doesn't support pre-signed POST. The PUT URL signs the photo's content type, so the store still refuses any other type.
   - **The 30 MB cap is checked at submit** (owner's decision, 2026-12-02). With pre-signed POST the store enforced it, but R2's docs don't promise to enforce a size signed into a PUT URL. Submit already looks up each upload in storage, so it also refuses any photo over 30 MB. An oversized file can still land in `uploads/`, but it's never attached, and the 7-day rule deletes it. Rejected: also signing the exact size into the URL, which needs testing against a real R2 bucket.
+  - **The phone also refuses a photo over 30 MB before uploading it** (owner's decision, 2026-12-02), as it refuses other file types. Without this, the photo would upload and fail only at submit, without saying which photo.
   - **The move to PUT is its own task, before Task 16** (owner's decision, 2026-12-02), so Task 16's end-to-end check covers it.
   - **[Proposal]** Each photo shows uploading, done or failed status, with a retry.
 - **Draft:**

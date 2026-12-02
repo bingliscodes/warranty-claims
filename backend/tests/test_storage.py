@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 from botocore.exceptions import ClientError
 
@@ -9,12 +11,21 @@ def test_presigned_urls_use_configured_endpoint():
     s = build_storage(
         Settings(S3_ENDPOINT_URL="http://192.168.1.50:9000", S3_BUCKET="warranty-photos")
     )
-    assert s.presign_upload("uploads/1/a.jpg", "image/jpeg", 1000).url.startswith(
-        "http://192.168.1.50:9000/warranty-photos"
+    assert s.presign_upload("uploads/1/a.jpg", "image/jpeg").url.startswith(
+        "http://192.168.1.50:9000/warranty-photos/uploads/1/a.jpg"
     )
     assert s.presign_download("claims/1/a.jpg").startswith(
         "http://192.168.1.50:9000/warranty-photos/claims/1/a.jpg"
     )
+
+
+def test_upload_url_signs_the_content_type():
+    # Design §8: a PUT with any other Content-Type fails the signature, so storage refuses it.
+    s = build_storage(Settings(S3_ENDPOINT_URL="http://192.168.1.50:9000"))
+    upload = s.presign_upload("uploads/1/a.jpg", "image/jpeg")
+    signed = parse_qs(urlparse(upload.url).query)["X-Amz-SignedHeaders"][0].split(";")
+    assert "content-type" in signed
+    assert upload.headers == {"Content-Type": "image/jpeg"}
 
 
 def test_copy_to_claim_keeps_the_original_until_deleted(storage):

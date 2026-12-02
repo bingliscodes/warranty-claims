@@ -1,7 +1,3 @@
-import base64
-import json
-
-
 def test_upload_url_for_jpeg(tech_client, tech, storage):
     r = tech_client.post(
         "/api/uploads", json={"content_type": "image/jpeg", "filename": "IMG_0001.jpg"}
@@ -9,7 +5,7 @@ def test_upload_url_for_jpeg(tech_client, tech, storage):
     assert r.status_code == 201
     body = r.json()
     assert body["key"].startswith(f"uploads/{tech.id}/") and body["key"].endswith(".jpg")
-    assert body["fields"]["Content-Type"] == "image/jpeg" and "policy" in body["fields"]
+    assert body["headers"] == {"Content-Type": "image/jpeg"}
 
 
 def test_png_gets_png_extension(tech_client, storage):
@@ -33,9 +29,3 @@ def test_upload_requires_session(client, storage):
         ).status_code
         == 401
     )
-
-
-def test_size_limit_in_policy(tech_client, settings, storage):
-    r = tech_client.post("/api/uploads", json={"content_type": "image/jpeg", "filename": "a.jpg"})
-    policy = json.loads(base64.b64decode(r.json()["fields"]["policy"]))
-    assert ["content-length-range", 1, settings.MAX_UPLOAD_BYTES] in policy["conditions"]

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user, require_reviewer, require_tech
 from app.claims.access import get_visible_claim
 from app.claims.schemas import PhotoAdd, PhotoOut, PhotoRef, PhotoUpdate, UserBrief
+from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Claim, ClaimStatus, Photo, PhotoKind, User
 from app.photos.attach import attach_photos, delete_uploads
@@ -132,12 +133,13 @@ def add_photos(
     claim_id: int,
     body: PhotoAdd,
     user: User = Depends(require_tech),
+    settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
     storage: PhotoStorage = Depends(get_storage),
 ) -> list[PhotoOut]:
     claim = get_visible_claim(claim_id, user, db)  # another tech's claim is a 404
     check_claim_accepts(claim, body.photos)
-    photos = attach_photos(db, storage, claim, body.photos, user)
+    photos = attach_photos(db, storage, claim, body.photos, user, settings.MAX_UPLOAD_BYTES)
     db.commit()
     # Copy now, delete later, as on submit (design §8).
     delete_uploads(storage, [ref.key for ref in body.photos])

@@ -91,7 +91,7 @@ def create_claim(
     )
     db.add(claim)
     db.flush()  # assigns claim.id, which the photos' new keys need
-    attach_photos(db, storage, claim, body.photos, user)
+    attach_photos(db, storage, claim, body.photos, user, settings.MAX_UPLOAD_BYTES)
     db.commit()
     background_tasks.add_task(
         notify_reviewers_of_new_claim,

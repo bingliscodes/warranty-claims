@@ -24,7 +24,7 @@ def test_creates_bucket_with_upload_expiry_and_cors(empty_storage):
     cors = empty_storage.client.get_bucket_cors(Bucket="fresh-bucket")["CORSRules"]
     assert cors[0]["AllowedOrigins"] == ORIGINS and set(cors[0]["AllowedMethods"]) == {
         "GET",
-        "POST",
+        "PUT",
     }
 
 

@@ -147,6 +147,20 @@ def test_odd_photo_keys_rejected_before_storage_is_asked(
     assert not set(odd_keys) & set(asked)
 
 
+def test_photo_over_the_size_cap_rejected(
+    tech_client, claim_payload, tech, put_upload, storage, app, settings, db
+):
+    # Design §8: with pre-signed PUT, storage no longer enforces the cap, so submit does.
+    # put_upload's default fake photo is 15 bytes: exactly this cap, so it's allowed.
+    app.state.settings = settings.model_copy(update={"MAX_UPLOAD_BYTES": 15})
+    payload = claim_payload(tech)
+    payload["photos"][1]["key"] = put_upload(tech, body=b"x" * 16)
+    r = tech_client.post("/api/claims", json=payload)
+    assert r.status_code == 422 and r.json()["detail"] == "Photo is too large"
+    assert db.query(Claim).count() == 0
+    assert storage.client.list_objects_v2(Bucket=storage.bucket, Prefix="claims/")["KeyCount"] == 0
+
+
 def test_copy_failure_saves_nothing_and_retry_works(
     tech_client, claim_payload, tech, storage, db, monkeypatch
 ):
