@@ -37,7 +37,7 @@ def test_tech_message_or_photo_marks_unread_for_reviewer(
     say(tech_client, claim)
     assert unread(reviewer_client, claim.id) is True
     reviewer_client.post(f"/api/claims/{claim.id}/read")
-    photo = {"key": put_upload(tech), "kind": "damage", "description": "Wheel LF"}
+    photo = {"key": put_upload(tech), "kind": "damage", "description": "Door Edges"}
     tech_client.post(f"/api/claims/{claim.id}/photos", json={"photos": [photo]})
     assert unread(reviewer_client, claim.id) is True
 

@@ -39,7 +39,7 @@ def test_photo_storage_key_is_unique(db):
                 kind=PhotoKind.damage,
                 storage_key="claims/1/a.jpg",
                 content_type="image/jpeg",
-                description="Wheel.RF",
+                description="Roof.Rails",
                 added_by=claim.owner,
             )
         )

@@ -31,12 +31,12 @@ test("a description picked during the upload survives it", async () => {
     adding = result.current.addPhoto(jpeg(), "damage");
   });
   await waitFor(() => expect(result.current.draft.photos).toHaveLength(1));
-  act(() => result.current.setDescription(result.current.draft.photos[0].localId, "Wheel RF"));
+  act(() => result.current.setDescription(result.current.draft.photos[0].localId, "Roof Rails"));
   await act(async () => {
     finishUpload("uploads/7/a.jpg");
     await adding;
   });
-  expect(result.current.draft.photos[0]).toMatchObject({ status: "uploaded", description: "Wheel RF" });
+  expect(result.current.draft.photos[0]).toMatchObject({ status: "uploaded", description: "Roof Rails" });
 });
 
 test("a failed upload can be retried", async () => {
@@ -72,7 +72,7 @@ test("picking again after a reload keeps the photo's place and description", asy
   saveDraft(7, {
     ...emptyDraft(),
     photos: [
-      draftPhoto({ localId: "a", status: "uploading", key: null, description: "Wheel LF" }),
+      draftPhoto({ localId: "a", status: "uploading", key: null, description: "Door Edges" }),
       draftPhoto({ localId: "b", key: "uploads/7/b.jpg" }),
     ],
   });
@@ -83,7 +83,7 @@ test("picking again after a reload keeps the photo's place and description", asy
   expect(result.current.draft.photos[0]).toMatchObject({
     status: "uploaded",
     key: "uploads/7/new.jpg",
-    description: "Wheel LF",
+    description: "Door Edges",
     originalFilename: "new.jpg",
     thumbnail: "data:thumb",
     needsRepick: false,

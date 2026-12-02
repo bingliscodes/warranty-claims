@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => ({
   createClaim: vi.fn(),
   decodeVin: vi.fn(),
   getOptions: vi.fn(async () => ({
-    damage_labels: ["Wheel RF", "Wheel LF", "Wheel LR", "Wheel RR"],
+    damage_labels: ["Roof Rails", "Door Edges", "Rocker Panel", "Hood"],
     warranty_companies: ["Assurant"],
   })),
 }));
@@ -167,7 +167,7 @@ test("restores step 2 with photos after a reload", async () => {
     status: "failed",
     needsRepick: true,
     key: null,
-    description: "Wheel LF",
+    description: "Door Edges",
     thumbnail: "data:z",
     originalFilename: "z.jpg",
   });
@@ -176,8 +176,8 @@ test("restores step 2 with photos after a reload", async () => {
   // By role: Base UI's Combobox also renders a hidden form input holding the same value.
   const descriptions = await screen.findAllByRole("combobox", { name: "Description" });
   expect(descriptions.map((input) => (input as HTMLInputElement).value)).toEqual([
-    "Wheel RF",
-    "Wheel LF",
+    "Roof Rails",
+    "Door Edges",
   ]);
   expect(screen.getByRole("button", { name: /pick again/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /submit/i })).toBeDisabled();

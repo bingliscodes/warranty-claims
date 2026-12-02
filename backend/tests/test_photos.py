@@ -11,7 +11,7 @@ NOV_13 = datetime(2026, 11, 13, 15, 0, tzinfo=UTC)
 
 @pytest.fixture
 def claim(tech, make_claim, db):
-    c = make_claim(tech)  # a VIN photo, then a damage photo labelled "Wheel RF"
+    c = make_claim(tech)  # a VIN photo, then a damage photo labelled "Roof Rails"
     c.created_at = NOV_13
     db.flush()
     return c
@@ -27,17 +27,17 @@ def photos_url(claim) -> str:
 def test_list_photos_with_urls_and_export_names(reviewer_client, claim):
     photos = reviewer_client.get(photos_url(claim)).json()
     assert [p["kind"] for p in photos] == ["vin", "damage"]
-    assert photos[1]["export_filename"] == "ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg"
+    assert photos[1]["export_filename"] == "ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg"
     assert all("claims/" in p["url"] for p in photos)
 
 
 def test_reviewer_edits_description_and_excludes(reviewer_client, claim):
     damage = claim.photos[1]
     r = reviewer_client.patch(
-        f"{photos_url(claim)}/{damage.id}", json={"description": "Wheel RR", "excluded": True}
+        f"{photos_url(claim)}/{damage.id}", json={"description": "Hood", "excluded": True}
     )
     assert (r.json()["description"], r.json()["excluded"], r.json()["export_filename"]) == (
-        "Wheel RR",
+        "Hood",
         True,
         None,
     )
@@ -48,8 +48,8 @@ def test_excluding_a_photo_keeps_its_label(reviewer_client, claim):
     reviewer_client.patch(url, json={"excluded": True})
     r = reviewer_client.patch(url, json={"excluded": False})
     assert (r.json()["description"], r.json()["export_filename"]) == (
-        "Wheel RF",
-        "ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg",
+        "Roof Rails",
+        "ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg",
     )
 
 
@@ -86,7 +86,7 @@ def test_owner_adds_damage_and_missing_mileage(tech, tech_client, claim, put_upl
         photos_url(claim),
         json={
             "photos": [
-                {"key": put_upload(tech), "kind": "damage", "description": "Wheel LF"},
+                {"key": put_upload(tech), "kind": "damage", "description": "Door Edges"},
                 {"key": put_upload(tech), "kind": "mileage"},
             ]
         },
@@ -113,18 +113,18 @@ def test_cannot_add_two_mileage_photos_at_once(tech, tech_client, claim, put_upl
 
 
 def test_same_key_twice_in_one_add_rejected(tech, tech_client, claim, put_upload):
-    twice = {"key": put_upload(tech), "kind": "damage", "description": "Wheel LF"}
+    twice = {"key": put_upload(tech), "kind": "damage", "description": "Door Edges"}
     assert tech_client.post(photos_url(claim), json={"photos": [twice, twice]}).status_code == 422
 
 
 def test_vin_and_mileage_photos_take_no_description(
     tech, tech_client, reviewer_client, claim, put_upload
 ):
-    mileage = {"key": put_upload(tech), "kind": "mileage", "description": "Wheel LF"}
+    mileage = {"key": put_upload(tech), "kind": "mileage", "description": "Door Edges"}
     assert tech_client.post(photos_url(claim), json={"photos": [mileage]}).status_code == 422
     vin_photo = claim.photos[0]
     r = reviewer_client.patch(
-        f"{photos_url(claim)}/{vin_photo.id}", json={"description": "Wheel LF"}
+        f"{photos_url(claim)}/{vin_photo.id}", json={"description": "Door Edges"}
     )
     assert r.status_code == 422
 
@@ -133,7 +133,9 @@ def test_add_photo_permissions(
     tech, tech_client, claim, put_upload, reviewer, reviewer_client, make_user, client_for, db
 ):
     def body(user):
-        return {"photos": [{"key": put_upload(user), "kind": "damage", "description": "Wheel LR"}]}
+        return {
+            "photos": [{"key": put_upload(user), "kind": "damage", "description": "Rocker Panel"}]
+        }
 
     other = make_user(name="Other Tech")
     assert client_for(other).post(photos_url(claim), json=body(other)).status_code == 404
@@ -154,19 +156,19 @@ def test_export_zip(tech, tech_client, reviewer_client, claim, put_upload):
                 {
                     "key": put_upload(tech, body=b"second"),
                     "kind": "damage",
-                    "description": "Wheel RF",
+                    "description": "Roof Rails",
                 },
                 {
                     "key": put_upload(tech, body=b"third"),
                     "kind": "damage",
-                    "description": "Wheel RR",
+                    "description": "Hood",
                 },
             ]
         },
     )
     photos = reviewer_client.get(photos_url(claim)).json()
-    wheel_rr = next(p for p in photos if p["description"] == "Wheel RR")
-    reviewer_client.patch(f"{photos_url(claim)}/{wheel_rr['id']}", json={"excluded": True})
+    hood = next(p for p in photos if p["description"] == "Hood")
+    reviewer_client.patch(f"{photos_url(claim)}/{hood['id']}", json={"excluded": True})
 
     r = reviewer_client.get(f"{photos_url(claim)}/export")
     assert r.status_code == 200
@@ -175,10 +177,10 @@ def test_export_zip(tech, tech_client, reviewer_client, claim, put_upload):
     archive = zipfile.ZipFile(io.BytesIO(r.content))
     assert archive.namelist() == [
         "ASSURANT.KP042788.SMITH.VIN.11.26.jpg",
-        "ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg",
-        "ASSURANT.KP042788.SMITH.Wheel.RF-2.11.26.jpg",
+        "ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg",
+        "ASSURANT.KP042788.SMITH.Roof.Rails-2.11.26.jpg",
     ]
-    assert archive.read("ASSURANT.KP042788.SMITH.Wheel.RF-2.11.26.jpg") == b"second"
+    assert archive.read("ASSURANT.KP042788.SMITH.Roof.Rails-2.11.26.jpg") == b"second"
 
 
 def test_tech_cannot_export(tech_client, claim):

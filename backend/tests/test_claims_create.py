@@ -80,7 +80,7 @@ def test_photo_rules(tech_client, claim_payload, tech, put_upload):
     def vin():
         return {"key": put_upload(tech), "kind": "vin"}
 
-    def damage(description="Wheel RF"):
+    def damage(description="Roof Rails"):
         return {"key": put_upload(tech), "kind": "damage", "description": description}
 
     def mileage():
@@ -91,9 +91,9 @@ def test_photo_rules(tech_client, claim_payload, tech, put_upload):
     assert post([vin(), mileage()]) == 422  # no damage photo
     assert post([vin(), damage("  ")]) == 422  # blank description
     assert post([vin(), damage("Door LF")]) == 422  # not a damage label (design §8)
-    labelled_vin = vin() | {"description": "Wheel RF"}
+    labelled_vin = vin() | {"description": "Roof Rails"}
     assert post([labelled_vin, damage()]) == 422  # VIN photos take no description (§12)
-    labelled_mileage = mileage() | {"description": "Wheel RF"}
+    labelled_mileage = mileage() | {"description": "Roof Rails"}
     assert post([vin(), labelled_mileage, damage()]) == 422  # nor do mileage photos
     assert post([vin(), mileage(), mileage(), damage()]) == 422  # two mileage photos
     twice = damage()

@@ -70,7 +70,7 @@
 - VIN rule: 17 characters from `[A-HJ-NPR-Z0-9]`, stored uppercase.
 - Export filename: `{WARRANTY COMPANY}.{last 8 of VIN}.{CUSTOMER LAST NAME}.{photo description}.{MM}.{YY}.{ext}`.
   - MM and YY are the submission month and year in the claim's `submission_tz`.
-  - Example: `ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg`.
+  - Example: `ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg`.
 - Statuses are `submitted`, `approved` and `closed`. Roles are `tech` and `reviewer`. Photo kinds are `vin`, `mileage` and `damage`.
 
 **UI**
@@ -131,6 +131,7 @@ Tasks are built in order and one at a time. After each task there's a review wit
 | 14c. Remove OCR | Summary | What's deleted, and that nothing else used it; then a mileage photo on the iPhone |
 | 15. Claims list | In the browser | Unread markers and search |
 | 15b. Uploads by pre-signed PUT | Walk-through | Why PUT; what the URL signs and what submit checks; the phone's size check; then the iPhone |
+| 15c. The real damage labels | Walk-through | The filename rules for labels, and what the safety test now guards |
 | 16. Claim detail, and the end-to-end check | In the browser | One panel at a time: fields, photos, chat, export |
 | 17. Production containers | Walk-through | The `Caddyfile`, the backend entrypoint, and what's reachable from outside |
 
@@ -2723,6 +2724,79 @@ Run: `uv run python -m app.setup_bucket` in `backend/`. SeaweedFS's CORS rule st
 ```bash
 git add backend/app backend/tests frontend/src
 git commit -m "feat: upload photos by pre-signed PUT, which Cloudflare R2 supports"
+```
+
+---
+
+### Task 15c: The real damage labels
+
+**Added 2026-12-02 (design §8, §12).** The owner replaced the placeholder labels (`Wheel RF` and the like) with the real list. Some real labels hold `/` and parentheses, which the filename can't carry: a `/` would make a folder inside the zip. So the filename rule grows, the safety test checks each label's filename part instead of the label, and the tests' data moves to real labels. Built before Task 16.
+
+**Files:**
+- Modify: `backend/app/photos/labels.py` (the owner's list, already in the working tree; `Tailgate/Liftgate/Deck Lid` becomes `Tailgate/Liftgate/Decklid`; the tuple comment's example), `backend/app/photos/naming.py` (`description_segment`).
+- Test: `backend/tests/test_naming.py`. Retired labels in test data become real ones: `tests/conftest.py`, `test_photos.py`, `test_claims_create.py`, `test_unread.py`, `test_models.py`. **[Proposal]** the frontend's test data too (`src/test/fixtures.ts` and three intake tests). They pass either way, since they fake the label list, but no retired label is left in sight.
+- Docs: the Global Constraints example in this plan.
+
+**Interfaces:**
+- **`description_segment(value: str) -> str`** (design §12, owner's decisions 2026-12-02), in this order:
+  1. Drop anything in parentheses, and the space before it.
+  2. Turn `/` into `_`.
+  3. Turn spaces into dots.
+
+| Label | Filename part |
+|---|---|
+| `Hood` | `Hood` |
+| `Roof Rails` | `Roof.Rails` |
+| `Front Fender(s)` | `Front.Fender` |
+| `Cab Corners (Trucks)` | `Cab.Corners` (no dot left over from the space) |
+| `Tailgate/Liftgate/Decklid` | `Tailgate_Liftgate_Decklid` |
+| `Wheel RF` (retired, on an older claim) | `Wheel.RF` |
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+# backend/tests/test_naming.py: import description_segment from app.photos.naming, add
+@pytest.mark.parametrize(
+    ("label", "segment"),
+    [
+        ("Hood", "Hood"),
+        ("Roof Rails", "Roof.Rails"),
+        ("Front Fender(s)", "Front.Fender"),
+        ("Cab Corners (Trucks)", "Cab.Corners"),
+        ("Tailgate/Liftgate/Decklid", "Tailgate_Liftgate_Decklid"),
+        ("Wheel RF", "Wheel.RF"),  # a retired label on an older claim still exports
+    ],
+)
+def test_description_segment(label, segment):
+    assert description_segment(label) == segment
+
+
+# and test_every_damage_label_is_filename_safe checks the filename part, not the label:
+    for label in DAMAGE_LABELS:
+        assert re.fullmatch(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*", description_segment(label)), label
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `uv run pytest tests/test_naming.py -v` in `backend/`.
+Expected: `test_description_segment` fails on the parentheses and `/` rows, and the safety test fails on `Front Fender(s)`.
+
+- [ ] **Step 3: Implement `description_segment` per Interfaces, and rename the label to `Decklid`.**
+
+- [ ] **Step 4: Move the tests' data to real labels**
+
+Replace `Wheel RF`, `Wheel LF` and their dotted forms with real labels. Use `Roof Rails` (`Roof.Rails`) where a test needs a space turned into a dot, and keep each test's meaning (two photos with the same label stay the same; different labels stay different).
+
+Run: `uv run pytest`, `uv run ruff format . && uv run ruff check --fix .` in `backend/`; `npm test` in `frontend/`.
+Expected: all pass.
+
+- [ ] **Step 5: Update this plan's Global Constraints example** to `ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg`. Older tasks' code above stays as it was built.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add backend docs/superpowers frontend/src
+git commit -m "feat: the real damage labels, with filename rules for them"
 ```
 
 ---

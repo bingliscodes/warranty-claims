@@ -16,7 +16,9 @@ def upper_segment(value: str) -> str:
 
 
 def description_segment(value: str) -> str:
-    text = value.replace(" ", ".")
+    text = value.split("(")[0].strip()
+    text = text.replace("/", "_")
+    text = text.replace(" ", ".")
     return text
 
 

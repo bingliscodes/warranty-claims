@@ -214,7 +214,7 @@ def put_upload(storage):
 @pytest.fixture
 def claim_payload(put_upload):
     """Call it to get a valid POST /api/claims body for that user, with fresh uploads:
-    a VIN photo, then one damage photo described "Wheel RF"."""
+    a VIN photo, then one damage photo described "Roof Rails"."""
 
     def _claim_payload(user: User) -> dict:
         return {
@@ -236,7 +236,7 @@ def claim_payload(put_upload):
             },
             "photos": [
                 {"key": put_upload(user), "kind": "vin"},
-                {"key": put_upload(user), "kind": "damage", "description": "Wheel RF"},
+                {"key": put_upload(user), "kind": "damage", "description": "Roof Rails"},
             ],
         }
 

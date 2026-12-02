@@ -6,7 +6,7 @@ export const draftPhoto = (over: Partial<DraftPhoto> = {}): DraftPhoto => ({
   kind: "damage",
   status: "uploaded",
   key: "uploads/7/a.jpg",
-  description: "Wheel RF",
+  description: "Roof Rails",
   thumbnail: "data:a",
   originalFilename: "a.jpg",
   needsRepick: false,

@@ -152,7 +152,8 @@ This follows the wireframe's two intake phases.
    - Damage photos, each with a required description picked from a searchable dropdown of damage labels (wireframe v3; owner's decision, 2026-11-23).
      - The API rejects any description that isn't on the list. There is no "Other" choice.
      - The list lives in the backend code, and the phone gets it from `GET /api/options`.
-     - **Placeholder list** until the real one arrives: `Wheel RF`, `Wheel LF`, `Wheel LR`, `Wheel RR`.
+     - **The real list** (owner, 2026-12-02; it replaced the placeholder `Wheel RF`, `Wheel LF`, `Wheel LR`, `Wheel RR`): `Hood`, `Roof`, `Roof Rails`, `Front Fender(s)`, `Rear Quarter(s)`, `Front Door(s)`, `Rear Door(s)`, `Door Edges`, `Tailgate/Liftgate/Decklid`, `Truck Bedside(s)`, `Cab Corners (Trucks)`, `Rocker Panel`.
+     - **One label covers tailgate, liftgate and decklid** (owner's decision, 2026-12-02), to keep the dropdown short. It's spelled `Decklid`, the usual one-word form, so its filename follows the same rule as every other label (§12).
    - The optional mileage photo with the mileage field.
 
 **Getting there:** a "New claim" link in the nav bar, shown only to techs (owner's decision, 2026-11-30). A reviewer who opens `/intake` is sent to the claims list. The claims list (Task 15) may add a button too.
@@ -283,15 +284,21 @@ The screens follow the wireframe's Review layout.
 - **Filename:** `{WARRANTY COMPANY}.{last 8 of VIN}.{CUSTOMER LAST NAME}.{photo description}.{MM}.{YY}.{ext}`
   - MM and YY are the submission month and year, in the tech's time zone at submission.
   - Reviewers can't edit the submission time zone (owner's decision, 2026-11-23). It records where the phone was at submit, not a claim detail Kim would correct.
-  - Example with made-up values: `ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg`.
+  - Example with made-up values: `ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg`.
 - **Cleanup:**
   - Warranty company and last name are uppercased, with spaces, accents and apostrophes removed: "de la Cruz" → `DELACRUZ`, "Muñoz" → `MUNOZ`, "O'Brien" → `OBRIEN`.
-  - A damage description is a label from the fixed list (§8), and its spaces become dots: "Wheel RF" → `Wheel.RF`.
-  - Repeated labels get `-2`, `-3`: three `Wheel RF` photos export as `Wheel.RF`, `Wheel.RF-2` and `Wheel.RF-3`.
+  - A damage description is a label from the fixed list (§8). In the filename (owner's decisions, 2026-12-02):
+    - **Anything in parentheses is dropped,** since Kim likely doesn't need it: "Front Fender(s)" → `Front.Fender`, "Cab Corners (Trucks)" → `Cab.Corners`.
+    - **A `/` becomes `_`:** "Tailgate/Liftgate/Decklid" → `Tailgate_Liftgate_Decklid`.
+    - **Spaces become dots,** as before: "Roof Rails" → `Roof.Rails`.
+    - Filename length isn't a concern: the longest label part is 25 characters, and a whole name stays far below the usual 255-character limit.
+    - Retired labels on older claims still export by the same rule: "Wheel RF" → `Wheel.RF`.
+  - Repeated labels get `-2`, `-3`: three `Roof Rails` photos export as `Roof.Rails`, `Roof.Rails-2` and `Roof.Rails-3`.
   - A suffix never reuses a name that's already taken: the count keeps going up until the name is unused (owner's decision, 2026-11-20). Two files in one zip never share a name.
   - **Changed 2026-11-23 (owner's decision), now that descriptions come from the fixed list:**
     - The cleanup of typed descriptions (accents, odd characters, repeated dots) is removed. So is the `Damage` fallback for a description that cleaned up to nothing, and the case-insensitive comparison of descriptions.
     - The filename is protected by the list instead: a test checks that every label is letters and digits separated by single spaces. A `/` would make a folder inside the zip, and a `-` could look like a suffix.
+    - **Changed 2026-12-02 with the real list:** the test checks each label's filename part instead, which must be letters, digits and `_`, joined by single dots. Labels themselves may now hold `/` and parentheses, which the rules above remove.
 - **[Proposal]** VIN and mileage photos use `VIN` and `Mileage` as their description.
 - **A VIN or mileage photo can't carry a description** (owner's decision, 2026-11-23). Submitting, adding photos and the reviewer's photo edit all answer 422. The export always names those photos `VIN` and `Mileage`, so a description on one would show on the review screen but never be used.
 - **[Proposal]** Reviewers can change a damage photo's description but can't blank it, so every filename has one.
@@ -349,7 +356,6 @@ The screens follow the wireframe's Review layout.
 - **Entra ID sign-in.** It must land before any real data. Session length gets decided with IT at that point.
 - **Pending Kim:**
   - Whether warranty companies need their own filename patterns.
-- **The real list of damage labels** replaces the placeholder in §8.
 - **Reviewer photo deletion.** Straightforward to add later: excluded photos are already flagged. Delete adds removing the stored file and deciding who may do it.
 - **The claims search also matches the warranty company** (future enhancement; owner's decision on its form, 2026-12-01), so "assur" finds the Assurant claims. Small: one more `ILIKE` in the backend's `search_condition`, a test, and the search box's placeholder text.
   - Considered: a Company dropdown beside Status that picks one company exactly. It needs a `company` filter in the API, `listClaims` and the URL, which is more than finding claims needs.

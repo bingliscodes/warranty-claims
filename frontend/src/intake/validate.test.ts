@@ -85,7 +85,7 @@ test("payload mapping", () => {
   });
   expect(payload.photos).toEqual([
     { key: "uploads/7/vin.jpg", kind: "vin", description: null, original_filename: "vin.jpg" },
-    { key: "uploads/7/d.jpg", kind: "damage", description: "Wheel RF", original_filename: "d.jpg" },
+    { key: "uploads/7/d.jpg", kind: "damage", description: "Roof Rails", original_filename: "d.jpg" },
   ]);
 });
 
