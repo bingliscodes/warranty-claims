@@ -2,10 +2,10 @@
 // backend's (ClaimCreate in backend/app/claims/schemas.py), which checks them again at submit:
 // these are here so the tech sees a problem next to the field instead of a failed submit.
 
-import type { ClaimCreate } from "../api/types";
+import type { ClaimCreate, PhotoRef } from "../api/types";
 import { toStateCode } from "../lib/usStates";
 import { isValidVin, normalizeVin } from "../lib/vin";
-import type { IntakeDraft, IntakeFields } from "./draft";
+import type { DraftPhoto, IntakeDraft, IntakeFields } from "./draft";
 
 /** Step 1's errors: one message per field that has a problem, and none for a field that's fine. */
 export type Step1Errors = Partial<
@@ -89,6 +89,41 @@ export function validateStep1(draft: IntakeDraft): Step1Errors {
 }
 
 /**
+ * The mileage rule, shared by step 2 and the reviewer's form (Task 16). Mileage is optional, so
+ * blank is fine; otherwise it must be digits only, up to 2,000,000. The backend checks it too.
+ */
+export function mileageError(raw: string): string | undefined {
+  const mileage = raw.trim();
+  if (mileage === "") return undefined;
+  if (!/^\d+$/.test(mileage) || Number(mileage) > 2_000_000)
+    return "Mileage must be a whole number up to 2,000,000";
+  return undefined;
+}
+
+/**
+ * The problems with a list of picked photos, shared by intake's Submit and "add photos"' Send
+ * (design §8, §9): a damage photo without a label, a photo still uploading, a photo that failed.
+ * Messages in that order, as validateStep2 lists them today.
+ */
+export function photoProblems(photos: DraftPhoto[]): string[] {
+  const problems: string[] = [];
+
+  const hasMissingDescription = photos
+    .filter((p) => p.kind === "damage")
+    .some((p) => p.description.trim() === "");
+  const hasUploading = photos.some((p) => p.status === "uploading");
+  const hasFailed = photos.some((p) => p.status === "failed");
+
+  if (hasMissingDescription)
+    problems.push("Pick a description for every damage photo");
+  if (hasUploading) problems.push("Wait for photos to finish uploading");
+  if (hasFailed)
+    problems.push("Retry, pick again, or remove the photos that failed");
+
+  return problems;
+}
+
+/**
  * Step 2: everything still missing before Submit, as messages. Empty means ready to submit.
  * - No damage photo.                                  → "Add at least one damage photo"
  * - A damage photo whose description is blank.        → "Pick a description for every damage photo"
@@ -103,22 +138,12 @@ export function validateStep2(draft: IntakeDraft): string[] {
 
   const damagePhotos = draft.photos.filter((p) => p.kind === "damage");
   const hasNoDamagePhoto = damagePhotos.length === 0;
-  const hasMissingDescription = damagePhotos.some(
-    (p) => p.description.trim() === "",
-  );
-  const hasUploading = draft.photos.some((p) => p.status === "uploading");
-  const hasFailed = draft.photos.some((p) => p.status === "failed");
-  const mileage = draft.fields.mileage.trim();
-  const hasNonDigitMileage = !/^\d+$/.test(mileage);
+  const mileageProblem = mileageError(draft.fields.mileage);
 
   if (hasNoDamagePhoto) problems.push("Add at least one damage photo");
-  if (hasMissingDescription)
-    problems.push("Pick a description for every damage photo");
-  if (hasUploading) problems.push("Wait for photos to finish uploading");
-  if (hasFailed)
-    problems.push("Retry, pick again, or remove the photos that failed");
-  if (mileage !== "" && (hasNonDigitMileage || Number(mileage) > 2_000_000))
-    problems.push("Mileage must be a whole number up to 2,000,000");
+  problems.push(...photoProblems(draft.photos));
+  if (mileageProblem) problems.push(mileageProblem);
+
   return problems;
 }
 
@@ -162,15 +187,21 @@ export function toClaimCreate(
           ? null
           : draft.fields.contract_number,
     },
-    photos: draft.photos
-      .filter((p) => p.status === "uploaded")
-      .map((p) => ({
-        key: p.key!,
-        kind: p.kind,
-        description: p.kind === "damage" ? p.description : null,
-        original_filename: p.originalFilename,
-      })),
+    photos: draft.photos.filter((p) => p.status === "uploaded").map(toPhotoRef),
   };
 
   return claim;
+}
+
+/**
+ * An uploaded photo as the API takes it (`PhotoRef`), on submit and in "add photos".
+ * description is set only for damage photos, and null for the VIN and mileage photos.
+ */
+export function toPhotoRef(photo: DraftPhoto): PhotoRef {
+  return {
+    key: photo.key!,
+    kind: photo.kind,
+    description: photo.kind === "damage" ? photo.description : null,
+    original_filename: photo.originalFilename,
+  };
 }

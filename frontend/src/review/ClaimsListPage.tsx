@@ -1,7 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { listClaims } from "@/api/client";
-import type { ClaimStatus } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,13 +22,8 @@ import {
 } from "@/components/ui/table";
 import { useDebounced } from "@/lib/useDebounced";
 import { useMe } from "@/session/useMe";
+import { STATUS_LABELS, STATUSES } from "./status";
 
-const STATUS_LABELS: Record<ClaimStatus, string> = {
-  submitted: "Submitted",
-  approved: "Approved",
-  closed: "Closed",
-};
-const STATUSES = Object.keys(STATUS_LABELS) as ClaimStatus[];
 // The status filter's choices. "all" stands for no status in the URL, so the API gets none.
 const STATUS_FILTER = { all: "All", ...STATUS_LABELS };
 

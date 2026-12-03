@@ -251,7 +251,44 @@ The screens follow the wireframe's Review layout.
   - A per-photo "exclude from export" toggle; excluded photos are shown greyed out.
   - The chat thread.
   - An export button.
+  - **Picking a damage label saves it straight away** (owner's decision, 2026-12-02), like the exclude toggle. A wrong pick is fixed by picking again.
+    - Considered: pick, then a "Save description" button. One more click, plus a rule to stop a blank label being saved.
+  - **The page keeps the photo links it already shows** (owner's decision, 2026-12-02). The page checks for new photos every 10 seconds, and every photo-list call signs fresh download links: the signature includes the time it was made, so the same photo gets a different URL each time. Taking each check's links would make the browser download every full-size photo again every 10 seconds. So the page uses a check's link only for a photo it isn't showing yet.
+    - Links expire after 15 minutes. Photos already on screen stay visible, but opening one in a new tab after that needs a page reload. If that bites, the page can take fresh links every 10 minutes.
+    - Considered: checking for photos less often (still downloads them again, and new photos show up later), and stable links by sending photos through our API (the most work, and photo files would pass through our server, which §8 avoids).
+  - **Smaller calls** (builder's proposals, accepted 2026-12-02):
+    - The reviewer's form reuses the intake rules: the step 1 checks (without the VIN photo) for the errors, which show after the first Save, and the intake's cleanup of values (phone digits, state code, numbers) before comparing.
+    - **Save sends only the fields that changed,** so two reviewers editing different fields don't overwrite each other. The `form_data` fields go together, whole, if any of them changed.
+      - **Two reviewers editing two different `form_data` fields do overwrite each other** (accepted for v1, owner's decision, 2026-12-03): the later Save sends the whole `form_data`, the other field's old value included. v1 has one reviewer (Kim). The upgrade, if a second reviewer joins, is in §15.
+      - Considered: the server merges `form_data` (Save sends only the changed fields inside it; needs a partial schema and changes to the PATCH route), and refusing stale saves (§15).
+    - A rejected save (422) shows the server's message in a red alert.
+    - When every photo is excluded, the download link is hidden and a line says why: the export would refuse (§12).
+    - **The photos panel** (builder's proposals, accepted 2026-12-03):
+      - A failed photo change (label or exclude) shows "Couldn't save:" and the server's message under that photo, and the label box goes back to the saved label.
+        - **No Retry button** (owner's decision, 2026-12-03): picking the label again, or clicking the toggle again, is the retry, as with a wrong pick. Considered: a Retry button that resends the failed change.
+      - **The label box always shows the saved label** (owner's decision, 2026-12-03). Text typed to search the labels lasts only while the box is in use: leaving it without a pick (a cleared box, or "door" typed) puts the saved label back, and nothing is sent. Considered: leaving the typed text until a reload (the box would show a label that isn't saved).
+      - Clicking a thumbnail opens the full photo in a new tab.
+      - A photo's dropdown and toggle are disabled while its change saves, so two saves can't finish out of order.
+      - Keeping the shown links is one function, `keepShownUrls`, plugged into TanStack Query's `structuralSharing` option. TanStack runs it on every new photo list: each fetch (the first load, the 10-second checks, a refetch on window focus) and the list a photo change writes back.
+      - If the photos fail to load, the page says "Couldn't load the photos" with a Retry button, like the claim.
+    - **The chat** (builder's proposals, accepted 2026-12-03):
+      - Send is disabled while the box is blank (spaces only) or a message is sending.
+      - A failed send keeps the typed text and shows the server's message.
+      - Each message shows the sender's name and role and a local time, like "Dec 3, 2:15 PM", oldest first.
+      - The 10-second checks pause while the browser tab is hidden, and resume when it's back (TanStack Query's default).
+    - **A failed 10-second check keeps what's on screen** (owner's decision, 2026-12-03): the thread, the photos and a half-typed message stay, and the next check brings in what's new. A new message from a check never clears the box either. "Couldn't load the messages" (or photos) with Retry shows only when nothing has loaded yet.
+    - The claim's own fields aren't re-checked while the page is open, so a reviewer's half-typed edits are never overwritten. Messages and photos are checked every 10 seconds, and each check fetches the whole thread.
 - **Techs** see their own claims on the same screens, read-only, plus "add photos" (unless Closed) and chat.
+  - **Photos picked in "add photos" are kept only in memory** (owner's decision, 2026-12-02). A reload loses the ones not sent yet, and the tech picks them again. Nothing on the server changes.
+    - The add, upload, retry and remove steps are shared with intake through one hook, which doesn't decide where the list lives: intake keeps its list in the saved draft (§8), "add photos" in memory. Considered: a separate copy of those steps (about 30 lines repeated), and saving the "add photos" list on the phone like the intake draft (more code for a short task).
+      - The hook is `usePhotoList(setPhotos)` (builder's proposal, accepted 2026-12-03): the caller passes a setter that takes an update function, so "add photos" passes React's own `useState` setter, and intake one that writes into its draft.
+  - **Who can add photos, and the mileage photo, are worked out with the other page rules** (owner's decision, 2026-12-03): `permissions(me, claim, photos)` gives "add photos" (the owning tech, while the claim isn't Closed) and "add a mileage photo" (also only while the claim has none). Considered: working out the mileage rule inside "add photos", which splits the rules across two files.
+  - **Send follows intake's photo rules** (owner's decision, 2026-12-03): every damage photo has a label, and none is uploading or failed, or a photo would be silently left out. Send is disabled until at least one photo is picked, and while it's disabled the problems are listed above it, as in intake (§8). Considered: sending what's uploaded and skipping the rest.
+  - **After a send** (owner's decision, 2026-12-03), the "add photos" list empties, "Photos added" shows, and the page fetches the photo list again, so the new photos appear with the others. Considered: going back to the claims list, which hides what was just added.
+  - **Smaller calls** (builder's proposals, accepted 2026-12-03):
+    - A damage photo's card with its label box is one shared piece, used by intake step 2 and "add photos". So is the way a picked photo is turned into what the API takes, used by Submit and Send.
+    - With nothing picked, the "Send photos" button is disabled and no problem is listed.
+    - "Add photos" appears only once the claim's photos have loaded, so the mileage rule sees the real list.
 
 ## 10. Chat and unread markers
 
@@ -357,8 +394,10 @@ The screens follow the wireframe's Review layout.
 - **Pending Kim:**
   - Whether warranty companies need their own filename patterns.
 - **Reviewer photo deletion.** Straightforward to add later: excluded photos are already flagged. Delete adds removing the stored file and deciding who may do it.
+- **A tech replaces the mileage photo after submitting** (possible future enhancement, owner, 2026-12-03). Today "add photos" offers a mileage photo only while the claim has none (§9). Replacing one needs photo deletion (above), or the old one excluded.
 - **The claims search also matches the warranty company** (future enhancement; owner's decision on its form, 2026-12-01), so "assur" finds the Assurant claims. Small: one more `ILIKE` in the backend's `search_condition`, a test, and the search box's placeholder text.
   - Considered: a Company dropdown beside Status that picks one company exactly. It needs a `company` filter in the API, `listClaims` and the URL, which is more than finding claims needs.
+- **Refuse stale claim saves** (future upgrade, owner's decision, 2026-12-03), if a second reviewer joins. Save sends the `updated_at` the form was loaded from, and the PATCH answers 409 "Someone else changed this claim. Reload to see their changes." when the claim has moved on. It protects every field, `form_data` included (§9). About 1–2 hours: the check in the PATCH route, the 409 alert on the page, and tests.
 - Invoices, email to techs on replies, shrinking photos before upload.
 
 ## 16. Left to the builder

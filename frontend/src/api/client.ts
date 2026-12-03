@@ -2,9 +2,13 @@ import type {
   ClaimCreate,
   ClaimDetail,
   ClaimPage,
+  ClaimPhoto,
   ClaimStatus,
+  ClaimUpdate,
   FormOptions,
   Me,
+  Message,
+  PhotoRef,
   Role,
   UploadTicket,
   VinDecode,
@@ -130,4 +134,73 @@ export function listClaims(params: {
   query.set("page", String(params.page));
 
   return apiFetch<ClaimPage>(`/api/claims?${query}`);
+}
+
+// One claim (Tasks 6-8): its fields, photos, chat and read state.
+
+export function getClaim(id: number): Promise<ClaimDetail> {
+  return apiFetch<ClaimDetail>(`/api/claims/${id}`);
+}
+
+/** Reviewers only. Send only what changed: a field left out keeps its value. */
+export function updateClaim(
+  id: number,
+  body: Partial<ClaimUpdate>,
+): Promise<ClaimDetail> {
+  return apiFetch<ClaimDetail>(`/api/claims/${id}`, {
+    method: "PATCH",
+    json: body,
+  });
+}
+
+/** VIN, then mileage, then damage photos, each oldest first. */
+export function listPhotos(id: number): Promise<ClaimPhoto[]> {
+  return apiFetch<ClaimPhoto[]>(`/api/claims/${id}/photos`);
+}
+
+/** The owning tech adds photos they already uploaded. Answers with just the new photos. */
+export function addPhotos(
+  id: number,
+  photos: PhotoRef[],
+): Promise<ClaimPhoto[]> {
+  return apiFetch<ClaimPhoto[]>(`/api/claims/${id}/photos`, {
+    method: "POST",
+    json: { photos },
+  });
+}
+
+/** Reviewers only: change a damage photo's label, or exclude or include a photo. */
+export function updatePhoto(
+  claimId: number,
+  photoId: number,
+  body: { description?: string; excluded?: boolean },
+): Promise<ClaimPhoto> {
+  return apiFetch<ClaimPhoto>(`/api/claims/${claimId}/photos/${photoId}`, {
+    method: "PATCH",
+    json: body,
+  });
+}
+
+/** A link, not a fetch: the browser downloads the zip itself (reviewers only). */
+export function exportPhotosUrl(id: number): string {
+  return `/api/claims/${id}/photos/export`;
+}
+
+/** The thread's messages after `afterId` (0 for all), oldest first. */
+export function listMessages(id: number, afterId = 0): Promise<Message[]> {
+  return apiFetch<Message[]>(
+    `/api/claims/${id}/conversations?after_id=${afterId}`,
+  );
+}
+
+export function postMessage(id: number, contents: string): Promise<Message> {
+  return apiFetch<Message>(`/api/claims/${id}/conversations`, {
+    method: "POST",
+    json: { contents },
+  });
+}
+
+/** Bookmarks the claim's newest message and photo as seen by this user (design §10). */
+export function markRead(id: number): Promise<void> {
+  return apiFetch<void>(`/api/claims/${id}/read`, { method: "POST" });
 }

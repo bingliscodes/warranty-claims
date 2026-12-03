@@ -94,6 +94,43 @@ export interface ClaimDetail extends ClaimSummary {
   submission_tz: string;
 }
 
+/** A reviewer's edit (PATCH /api/claims/{id}). The client sends `Partial<ClaimUpdate>`: only what changed. */
+export interface ClaimUpdate {
+  warranty_company: string;
+  customer_first_name: string;
+  customer_last_name: string;
+  vin: string;
+  /** null clears it: the only field that can be cleared. */
+  claim_number: string | null;
+  status: ClaimStatus;
+  /** Replaces the whole object, so it's sent whole. */
+  form_data: ClaimFormData;
+}
+
+/** One photo on a submitted claim (Task 7's PhotoOut). */
+export interface ClaimPhoto {
+  id: number;
+  kind: PhotoKind;
+  /** A damage label; null for the VIN and mileage photos. */
+  description: string | null;
+  excluded: boolean;
+  original_filename: string | null;
+  added_by: UserBrief;
+  created_at: string;
+  /** A download link that expires after 15 minutes, signed fresh on every call (design §9). */
+  url: string;
+  /** Its name in the zip; null when the photo is excluded. */
+  export_filename: string | null;
+}
+
+/** One chat message (Task 8's MessageOut). */
+export interface Message {
+  id: number;
+  contents: string;
+  created_at: string;
+  sender: UserBrief;
+}
+
 /** The intake form's lists (GET /api/options). The phone filters the company names itself. */
 export interface FormOptions {
   damage_labels: string[];

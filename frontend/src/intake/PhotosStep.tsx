@@ -7,23 +7,15 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { createClaim } from "@/api/client";
 import type { FormOptions } from "@/api/types";
+import { DamagePhotoCard } from "@/components/DamagePhotoCard";
 import {
   CANT_OPEN_PHOTO,
-  PhotoCard,
   PhotoPicker,
   PhotoSlot,
 } from "@/components/PhotoSlot";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Intake } from "./IntakePage";
@@ -120,9 +112,11 @@ export default function PhotosStep({
             </Alert>
           )}
           {damagePhotos.map((photo) => (
-            <PhotoCard
+            <DamagePhotoCard
               key={photo.localId}
               photo={photo}
+              labels={labels}
+              onDescription={(label) => setDescription(photo.localId, label)}
               onRetry={() => retryPhoto(photo.localId)}
               onRepick={(file) =>
                 repickPhoto(photo.localId, file).catch(() =>
@@ -130,36 +124,7 @@ export default function PhotosStep({
                 )
               }
               onRemove={() => removePhoto(photo.localId)}
-            >
-              <div className="grid gap-1.5">
-                <Label htmlFor={`description-${photo.localId}`}>
-                  Description
-                </Label>
-                <Combobox
-                  items={labels}
-                  value={photo.description || null}
-                  onValueChange={(label: string | null) =>
-                    setDescription(photo.localId, label ?? "")
-                  }
-                  autoHighlight
-                >
-                  <ComboboxInput
-                    id={`description-${photo.localId}`}
-                    className="w-full"
-                  />
-                  <ComboboxContent>
-                    <ComboboxEmpty>No description matches</ComboboxEmpty>
-                    <ComboboxList>
-                      {(label: string) => (
-                        <ComboboxItem key={label} value={label}>
-                          {label}
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
-                  </ComboboxContent>
-                </Combobox>
-              </div>
-            </PhotoCard>
+            />
           ))}
           <Label htmlFor="damage_photos" className="sr-only">
             Damage photos

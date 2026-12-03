@@ -2805,6 +2805,14 @@ git commit -m "feat: the real damage labels, with filename rules for them"
 
 **Changed 2026-11-23 (design §8, §14):** damage descriptions are a searchable dropdown of `damage_labels`, not a text input, and warranty company suggestions come from `warranty_companies`, filtered on the phone. Both lists come from `GET /api/options`, which replaces `GET /api/warranty-companies`. When this task opens, its interfaces and tests change to match, and description values such as `Wheel.RF` become labels such as `Wheel RF`.
 
+**Changed 2026-12-02 (design §9, §12), before building:**
+- **Picking a damage label saves it straight away** with `updatePhoto`. There's no per-photo Save, so no blank-label rule.
+- **The page keeps the photo links it already shows.** Each `listPhotos` call signs fresh links, so the page takes a poll's `url` only for a photo id it doesn't show yet.
+- **"Add photos" keeps its photos in memory.** `useIntakeDraft`'s photo functions (add, upload, retry, pick again, remove, set description) move into one shared hook, which takes a setter for the photo list: intake passes one that writes into its saved draft, `AddPhotos` passes its own `useState`. Task 13's tests must pass unchanged.
+- **"Download all photos" is for reviewers only** (design §12, 2026-11-23), and hidden when every photo is excluded.
+- **Save sends only what changed,** worked out by a pure function, `changedFields`, in `src/review/claimForm.ts`, with its own tests. The reviewer form holds strings like the intake draft, checks them with `validateStep1` (without `vin_photo`), and normalizes with `toClaimCreate` before comparing.
+- The test values below use the real labels (`Roof Rails`, `Door Edges`), and the tests mock `getOptions` for the label list.
+
 **Files:**
 - Create: `src/review/ClaimDetailPage.tsx`, `src/review/ClaimFields.tsx`, `src/review/PhotoGallery.tsx`, `src/review/AddPhotos.tsx`, `src/review/ChatThread.tsx`.
 - Modify: `src/api/client.ts`, `src/api/types.ts`, `src/App.tsx` (route `/claims/:id`).
@@ -2826,14 +2834,14 @@ git commit -m "feat: the real damage labels, with filename rules for them"
     - **Reviewers** get a form of shadcn inputs: every field, a "Status" `Select` and a "Save" button. Save sends only the fields that changed. `form_data` is sent whole if any form field changed.
     - **Techs** get a read-only list.
   - **`PhotoGallery`:** "Info photos" (the VIN photo with the VIN, the mileage photo with the mileage) and "Damage photos". For reviewers:
-    - each photo has a "Description" input with its own "Save", disabled while a damage description is blank;
+    - each damage photo has a "Description" dropdown of `damage_labels`; picking a label saves it at once;
     - each photo has an "Exclude from export" / "Include in export" toggle;
     - excluded photos are drawn at reduced opacity with an "Excluded" `Badge`.
-  - **"Download all photos" link** to `exportPhotosUrl(id)`, shown to reviewers and the owner.
+  - **"Download all photos" link** to `exportPhotosUrl(id)`, shown to reviewers only, and hidden when every photo is excluded.
   - **`AddPhotos`:**
     - Shown only to the owning tech, and only while the claim isn't closed.
     - Has a heading "Add photos". Takes damage photos with descriptions, plus an "Add mileage photo" input when the claim has no mileage photo.
-    - Uses `uploadPhoto` and `PhotoSlot`, then sends them with `addPhotos`. The button is disabled while sending, for the same double-tap reason as Task 14's Submit.
+    - Uses the shared photo hook (in memory) and `PhotoSlot`, then sends them with `addPhotos`. The button is disabled while sending, for the same double-tap reason as Task 14's Submit.
   - **`ChatThread`, with props `{ claimId: number; messages: Message[] }`:**
     - Shows each message with sender name, role and time.
     - A `Textarea` labeled "Message" and a "Send" button. Sending posts, clears the box and invalidates `["claim", id, "messages"]`.
@@ -2861,9 +2869,9 @@ const claim = { id: 7, status: "submitted", created_at: "2026-11-13T15:00:00Z", 
   claim_number: null, submission_tz: "America/New_York", unread: false, owner: { id: 3, name: "Tess", role: "tech" },
   form_data: { customer_phone: "6085550134", customer_address: "100 Main St", customer_city: "Cary", customer_state: "NC",
     customer_zip: "27519", vehicle_year: 2024, vehicle_make: "Honda", vehicle_model: "Civic", mileage: null, contract_number: null } };
-const photo = (id: number, over = {}) => ({ id, kind: "damage", description: "Wheel.RF", excluded: false, original_filename: "a.jpg",
+const photo = (id: number, over = {}) => ({ id, kind: "damage", description: "Roof Rails", excluded: false, original_filename: "a.jpg",
   added_by: { id: 3, name: "Tess", role: "tech" }, created_at: "2026-11-13T15:00:00Z", url: `http://s3/p${id}.jpg`,
-  export_filename: "ASSURANT.KP042788.SMITH.Wheel.RF.11.26.jpg", ...over });
+  export_filename: "ASSURANT.KP042788.SMITH.Roof.Rails.11.26.jpg", ...over });
 const message = (id: number, contents: string) => ({ id, contents, created_at: "2026-11-13T15:00:00Z", sender: { id: 1, name: "Kim", role: "reviewer" } });
 
 function renderDetail(me: { id: number; role: "tech" | "reviewer" }, over = {},
@@ -2892,13 +2900,19 @@ test("tech sees the claim read-only", async () => {
   expect(screen.queryByRole("button", { name: /exclude from export/i })).toBeNull();
 });
 
-test("reviewer excludes a photo; blank damage descriptions can't be saved", async () => {
+test("reviewer excludes a photo", async () => {
   vi.mocked(api.updatePhoto).mockResolvedValue(photo(11, { excluded: true }) as never);
   renderDetail({ id: 1, role: "reviewer" });
   await userEvent.click((await screen.findAllByRole("button", { name: /exclude from export/i }))[1]);
   expect(api.updatePhoto).toHaveBeenCalledWith(7, 11, { excluded: true });
-  await userEvent.clear(screen.getByDisplayValue("Wheel.RF"));
-  expect(screen.getByRole("button", { name: /save description/i })).toBeDisabled();
+});
+
+test("picking a damage label saves it", async () => {
+  vi.mocked(api.updatePhoto).mockResolvedValue(photo(11, { description: "Door Edges" }) as never);
+  renderDetail({ id: 1, role: "reviewer" });
+  await userEvent.click(await screen.findByLabelText("Description"));
+  await userEvent.click(await screen.findByRole("option", { name: "Door Edges" }));
+  expect(api.updatePhoto).toHaveBeenCalledWith(7, 11, { description: "Door Edges" });
 });
 
 test("download link points at the export", async () => {
@@ -2961,13 +2975,13 @@ Expected: every test passes, and the build finishes without TypeScript errors.
   1. On the laptop, pick Reviewer: name Kim, email `kim@example.com`. On the iPhone, pick Tech.
   2. On the phone, file a claim:
      - Take the VIN photo and check the prefill.
-     - Add two damage photos both described `Wheel.RF`, plus a mileage photo.
+     - Add two damage photos both labeled `Roof Rails`, plus a mileage photo. Check that they upload (pre-signed PUT, Task 15b).
      - Reload once mid-way, then submit.
   3. In Mailpit, check the email: subject `New warranty claim: <LASTNAME> <VIN8>`, and the link opens the claim on the laptop.
   4. On the laptop:
      - The claim is unread in the list, and opening it clears that.
      - Set Approved and a claim number, and exclude one photo.
-     - Download all photos: the zip and file names follow the convention, the second photo is named `…Wheel.RF-2…`, and the excluded photo is missing.
+     - Download all photos: the zip and file names follow the convention, the second photo is named `…Roof.Rails-2…`, and the excluded photo is missing.
   5. Chat both ways. The tech's list shows unread after Kim replies, and Kim's list shows unread after the tech replies or adds a photo.
   6. Close the claim: the tech can no longer add photos.
 
