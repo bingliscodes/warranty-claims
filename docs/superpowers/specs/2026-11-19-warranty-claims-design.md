@@ -382,6 +382,7 @@ The screens follow the wireframe's Review layout.
 
 ## 15. Deferred and next
 
+- **Changed 2026-12-07 (owner's decisions):** the next plan is now a **demo deployment** in test mode with made-up data, designed in `2026-12-07-deployment-design.md`: a DataPasa VPS, deployed by GitHub Actions on every push to `main`, behind one shared site password, with emails kept in Mailpit on the server. Backups and a real email service move to a later "before real data" plan, with Entra ID sign-in. The list below is the original pilot plan, kept for that later plan.
 - **Next plan, after the demo to Kim:** deploy for a pilot with Kim and techs. That means:
   - a small VPS running the app containers and Postgres, with backup scripts for the database (§4);
   - Cloudflare R2: one bucket for photos, and a separate private one for the database backups (§17);
