@@ -2998,6 +2998,14 @@ git commit -m "feat: claim detail with reviewer edits, photo export and chat"
 
 **Changed 2026-12-02 (design §4, §17):** Caddy replaces nginx, and in production it also handles HTTPS. The Caddyfile takes its site address from `SITE_ADDRESS`. Here that's `:80`, for plain HTTP. On the VPS it's the domain, and Caddy gets the certificate (deployment plan). Caddy streams the zip export and has no write timeout by default, so the export needs no special settings.
 
+**Changed 2026-12-03 (owner's calls):**
+- **`setup-bucket` allows the dev origins too.** Dev and the `app` profile share one bucket, and SeaweedFS enforces its CORS rule, so a rule listing only `:8080` would refuse photo uploads from Vite on `:5173`. Its `ALLOWED_ORIGINS` lists `http://${LAN_IP}:8080`, `http://${LAN_IP}:5173` and `http://localhost:5173`. The `backend` service keeps only `:8080`.
+- **The frontend builds on `node:24-alpine`,** the Node version the laptop builds and tests on.
+- **Every `${LAN_IP}` carries a default, `${LAN_IP:-lan-ip-not-set}`,** instead of `${LAN_IP:?…}`. Compose reads every service, even those in a profile that isn't started, so `:?` made plain `docker compose up -d` fail whenever `LAN_IP` was unset (checked with Compose 5.7). With the default, a forgotten `LAN_IP` fails at bucket setup with an error naming `lan-ip-not-set`.
+- **`seaweedfs` gets a healthcheck, and `setup-bucket` waits for `service_healthy`.** Step 6's `down`/`up` showed the race: `setup-bucket` ran before SeaweedFS answered ("Connection was closed"), so `backend` never started. The check is `wget -q -O /dev/null http://127.0.0.1:8333/healthz`; inside that container `localhost` tries IPv6 first and is refused. Laptop only: production storage is R2. Rejected: `restart: on-failure` (untested with Compose's wait) and a retry loop in `setup_bucket.py` (code on the R2 path for a laptop-only problem).
+
+**Changed 2026-12-07 (owner's call):** the backend image keeps uv's download cache in a build cache mount (`RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev`), the pattern uv's Docker docs use. A plain `uv sync` left the 108 MB cache inside the image (413 MB → 318 MB without it), and rebuilds reuse the mount. `UV_LINK_MODE=copy` stays, because the mount is a separate filesystem that uv can't hard-link from.
+
 Carries out design §17's production shape: a Caddy `frontend` container and a `backend` container, run locally under the Compose `app` profile. Hosting and the domain stay in the deployment plan.
 
 **Files:**
@@ -3047,8 +3055,8 @@ Carries out design §17's production shape: a Caddy `frontend` container and a `
   - Environment for `backend` and `setup-bucket`:
     - `APP_ENV=development`, because this runs over plain HTTP with dev credentials.
     - `DATABASE_URL=postgresql+psycopg://warranty:warranty@postgres:5432/warranty` and `SMTP_HOST=mailpit`.
-    - `APP_BASE_URL=http://${LAN_IP:?set LAN_IP in .env}:8080` and `ALLOWED_ORIGINS=["http://${LAN_IP}:8080"]`.
-    - `S3_ENDPOINT_URL=http://${LAN_IP}:9000`.
+    - `APP_BASE_URL=http://${LAN_IP:-lan-ip-not-set}:8080` and `ALLOWED_ORIGINS=["http://${LAN_IP:-lan-ip-not-set}:8080"]`.
+    - `S3_ENDPOINT_URL=http://${LAN_IP:-lan-ip-not-set}:9000`.
   - **Why the LAN IP:** the browser and the backend container must use the same S3 address, because the address is part of a pre-signed URL's signature. `seaweedfs:8333` only works inside Docker, and `localhost` means something different inside the container. The laptop's LAN IP works from both, and from the iPhone.
 
 - [ ] **Step 1: Write both Dockerfiles, both `.dockerignore` files, the entrypoint and the `Caddyfile` per Interfaces.**

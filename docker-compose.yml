@@ -1,5 +1,18 @@
 # Dev services. `docker compose up -d` starts these; the backend and frontend
 # run on the laptop (see README.md).
+#
+# The `app` profile adds the production containers, Caddy in front of the backend:
+# `docker compose --profile app up --build -d` (README "Running the production containers locally").
+
+# Settings shared by setup-bucket and backend (the app profile).
+x-app-env: &app-env
+  APP_ENV: development
+  DATABASE_URL: postgresql+psycopg://warranty:warranty@postgres:5432/warranty
+  SMTP_HOST: mailpit
+  APP_BASE_URL: http://${LAN_IP:-lan-ip-not-set}:8080
+  ALLOWED_ORIGINS: '["http://${LAN_IP:-lan-ip-not-set}:8080"]'
+  S3_ENDPOINT_URL: http://${LAN_IP:-lan-ip-not-set}:9000
+
 services:
   postgres:
     image: postgres:18
@@ -20,7 +33,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # S3-compatible photo storage, standing in for DigitalOcean Spaces or Vultr.
+  # S3-compatible photo storage, standing in for Cloudflare R2.
   # Access keys are in docker/seaweedfs/s3.json.
   seaweedfs:
     image: chrislusf/seaweedfs:4.54
@@ -31,6 +44,13 @@ services:
     volumes:
       - seaweedfs-data:/data
       - ./docker/seaweedfs:/etc/seaweedfs:ro
+    healthcheck:
+      # 127.0.0.1, not localhost: inside this container localhost tries IPv6 first, and
+      # SeaweedFS doesn't listen there.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   mailpit:
     image: axllent/mailpit
@@ -38,6 +58,44 @@ services:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
 
+  setup-bucket:
+    build: ./backend
+    profiles: ["app"]
+    entrypoint: ["python", "-m", "app.setup_bucket"]
+    environment:
+      <<: *app-env
+      # Dev shares this bucket, so it also accepts uploads from Vite on 5173.
+      ALLOWED_ORIGINS: '["http://${LAN_IP:-lan-ip-not-set}:8080", "http://${LAN_IP:-lan-ip-not-set}:5173", "http://localhost:5173"]'
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    profiles: ["app"]
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      setup-bucket:
+        condition: service_completed_successfully
+    # No ports on purpose: only Caddy reaches the backend.
+
+  frontend:
+    build: ./frontend
+    profiles: ["app"]
+    ports:
+      # The only way in from outside.
+      - "8080:80"
+    environment:
+      SITE_ADDRESS: ":80"
+    volumes:
+      # Where Caddy keeps HTTPS certificates. Plain HTTP doesn't use it; production does.
+      - caddy-data:/data
+    depends_on:
+      - backend
+
 volumes:
   postgres-data:
   seaweedfs-data:
+  caddy-data:

@@ -42,3 +42,4 @@ These work once the plan's Tasks 1 and 11 have landed:
 - Backend format and lint: `cd backend && uv run ruff format . && uv run ruff check --fix .` (line length 100)
 - Frontend tests: `cd frontend && npm test`
 - Run locally: `uv run uvicorn app.main:app --reload --port 8000` in `backend/`, and `npm run dev` in `frontend/`. Testing from the iPhone is covered in `README.md`.
+- Production-like run: `docker compose --profile app up --build -d` from the repo root, then open `http://<LAN-IP>:8080`. It needs `LAN_IP` in the root `.env` (see `README.md`).
