@@ -356,6 +356,8 @@ Carries out spec §10 steps 1–4, 6 and 7. Step 5 (the `deploy` user) is in Tas
      - The bucket's settings in the dashboard show the CORS policy and the lifecycle rule `expire-uploads` (prefix `uploads/`, 7 days). The call replaces all of the bucket's lifecycle rules, so a default multipart-abort rule, if R2 added one, is gone. The app doesn't use multipart uploads.
   5. Delete the admin token in the dashboard, and close that terminal.
 
+  - **Changed 2026-12-08 (found during the build):** "Admin Read & Write" is enough for bucket setup on R2. R2 answers an allowed preflight with `204`, not `200`; browsers take any 2xx as a yes.
+
 - [ ] **Step 7: Commit the runbook, after the owner approves (message by the owner)**
 
   ```bash
