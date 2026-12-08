@@ -1,7 +1,7 @@
 # Warranty Claims App — Demo Deployment Design
 
 **Date:** 2026-12-07
-**Status:** Approved by the owner on 2026-12-07.
+**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6).
 **Builds on:** the v1 design (`2026-11-19-warranty-claims-design.md`), especially §4 (hosting decisions), §15 (next plan) and §17 (deployment readiness). v1 is merged into `main` (Task 17, `529ede9`).
 
 **How to read this:** unmarked statements are the owner's decisions, made in conversation on 2026-12-07 or earlier in the v1 design. **[Proposal]** marks Claude's calls, which the owner can overrule while reviewing.
@@ -122,16 +122,21 @@ GitHub Actions ──SSH (deploy key, one script only)──▶ deploy script
 
 ## 7. Settings and secrets
 
-- **[Proposal] The app's secrets never go to GitHub.** They live in one `.env` file on the server, in the deploy folder (§8), readable only by the `deploy` user:
+- **[Proposal] The app's secrets never go to GitHub.** They live in one `.env` file on the server, in the deploy folder (§8), readable only by the `deploy` user.
+- **The server's `.env` holds only what's secret or specific to the server** (owner, 2026-12-08, from the plan's decision 2):
   - `COMPOSE_FILE=docker-compose.prod.yml` (§5);
-  - `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`;
-  - `APP_BASE_URL=https://<domain>`, `ALLOWED_ORIGINS=["https://<domain>"]`, `SITE_ADDRESS=<domain>`;
-  - `DATABASE_URL` and `POSTGRES_PASSWORD` with a long random password;
-  - `S3_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com`, `S3_REGION=auto`, `S3_BUCKET`, and the R2 keys (§9);
-  - `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `MAIL_FROM=warranty-app@<domain>`;
-  - the site password's username and hash (§6).
+  - `SITE_ADDRESS=<domain>`;
+  - the site password's username and hash, `SITE_USER` and `SITE_PASSWORD_HASH` (§6);
+  - `POSTGRES_PASSWORD`, a long random password;
+  - `S3_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com` and the R2 keys (§9).
+- **`docker-compose.prod.yml` sets the rest,** so no two values can disagree:
+  - from `POSTGRES_PASSWORD`: `DATABASE_URL`;
+  - from `SITE_ADDRESS`: `APP_BASE_URL=https://<domain>`, `ALLOWED_ORIGINS=["https://<domain>"]` and `MAIL_FROM=warranty-app@<domain>`;
+  - fixed in the file: `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`, `S3_REGION=auto`, `S3_BUCKET=warranty-photos`, `SMTP_HOST=mailpit` and `SMTP_PORT=1025`.
+
+  Every `.env` value is required. A missing one stops Compose with the variable's name, never its value.
 - `.env` is already gitignored, so a `git checkout` in the deploy folder leaves it alone.
-- `.env.example` gains the production-only settings above, with dev values or placeholders and the `[prod]` marks.
+- `.env.example` gains a "Server only" section with the `.env` names above, commented out, with placeholders. They stay commented out because `COMPOSE_FILE` must never be set on the laptop: a plain `docker compose up -d` there would then start production.
 
 ## 8. Deploying
 
@@ -177,7 +182,7 @@ The owner does this with Claude's help. It's written up in the plan as a runbook
 3. UFW: allow 22, 80 and 443 only. Add a 1 GB swap file. [Proposal] Turn on unattended security upgrades.
 4. Install Docker Engine and the Compose plugin (DataPasa's wiki has a guide).
 5. Create the `deploy` user, the deploy folder (a clone of the public repo) and the server's `.env`. Generate the deploy key pair, install its public half with the forced command, and store its private half in GitHub's secrets with the host key and address.
-6. In Cloudflare's DNS for `bingliscodes.fyi`, point an `A` record for `warranty` (and an `AAAA` record if IPv6 works) at the server, [Proposal] with Cloudflare's proxy off ("DNS only"), so browsers reach Caddy directly and Caddy can get its certificate.
+6. In Cloudflare's DNS for `bingliscodes.fyi`, point an `A` record for `warranty` at the server's IPv4 address, [Proposal] with Cloudflare's proxy off ("DNS only"), so browsers reach Caddy directly and Caddy can get its certificate. **No `AAAA` record for now** (owner, 2026-12-08, from the plan's decision 10): if it pointed at an IPv6 path that doesn't work, Let's Encrypt's check over IPv6 would fail and Caddy would get no certificate.
 7. Create the R2 bucket and keys, and run the bucket setup (§9).
 8. Push `main`. `main` is 27 commits ahead of GitHub, so this first push is also the first deploy.
 
