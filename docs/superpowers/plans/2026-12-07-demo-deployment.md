@@ -246,7 +246,8 @@ Carries out spec §8's first step: the tests run on GitHub's runners for every p
 - **Workflow `CI`:** triggers `push` (every branch) and `pull_request`. Top-level `permissions: contents: read`. Each action is referenced by its current major version tag.
 - **Job `backend-tests`** (`ubuntu-24.04`, working directory `backend`):
   - **A `postgres:18` service:** `POSTGRES_USER=warranty`, `POSTGRES_PASSWORD=warranty`, `POSTGRES_DB=warranty_test`, port `5432:5432`, and a `pg_isready` health check. That matches `TEST_DATABASE_URL`'s default in `backend/tests/conftest.py`, so the tests need no extra setting. These are throwaway test credentials, not secrets.
-  - **Steps:** `actions/checkout`; `astral-sh/setup-uv` with uv `0.12.19` (the Dockerfile's version); `uv sync --frozen`; `uv run ruff check .`; `uv run ruff format --check .`; `uv run pytest`.
+  - **Steps:** `actions/checkout`; `astral-sh/setup-uv` with uv `0.12.19` (the Dockerfile's version); `uv sync --locked`; `uv run ruff check .`; `uv run ruff format --check .`; `uv run pytest`.
+  - **Changed 2026-12-08 (owner's call):** `uv sync --locked`, not `--frozen`. `--locked` fails when `uv.lock` doesn't match `pyproject.toml`, so a package added without updating the lock turns CI red. With `--frozen` it would pass, and the Dockerfile's `--frozen` would then build an image without that package.
 - **Job `frontend-tests`** (`ubuntu-24.04`, working directory `frontend`): `actions/checkout`; `actions/setup-node` with Node 24 and its npm cache keyed on `frontend/package-lock.json`; `npm ci`; `npx tsc -b`; `npm test`.
 - **Produces:** the job ids `backend-tests` and `frontend-tests`. Task 4's `build` job needs both.
 
