@@ -1,4 +1,8 @@
 {$SITE_ADDRESS} {
+	# The site password, on the server only: docker-compose.prod.yml mounts
+	# deploy/caddy/site-auth.caddy here. On the laptop no file matches, so Caddy skips this line.
+	import /etc/caddy/site-auth*.caddy
+
 	# The API. Caddy passes Host through and sets X-Forwarded-For and X-Forwarded-Proto.
 	handle /api/* {
 		reverse_proxy backend:8000

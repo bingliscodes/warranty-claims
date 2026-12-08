@@ -1,0 +1,120 @@
+# The server's containers (deployment spec §5). The server's .env sets COMPOSE_FILE to this file,
+# so every Compose command in the deploy folder uses it. The .env values are listed in
+# .env.example's "Server only" section.
+#
+# Who can reach what: only Caddy (frontend) publishes ports to the internet. Mailpit's inbox and
+# Dozzle listen on 127.0.0.1, for an SSH tunnel. Postgres and the backend publish nothing.
+# Docker's published ports skip UFW, so this file, not the firewall, decides what's public.
+
+# Its own project name, so on the laptop it never shares containers or volumes with dev.
+name: warranty-prod
+
+# At most 3 log files of 10 MB per service: 5 × 30 MB = 150 MB, under 1% of the 16 GB disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ── Postgres and the backend ─────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: warranty
+      POSTGRES_DB: warranty
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warranty"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ghcr.io/bingliscodes/warranty-claims-backend:${IMAGE_TAG:-main}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      APP_ENV: production
+      SESSION_COOKIE_SECURE: "true"
+      S3_REGION: auto
+      S3_BUCKET: warranty-photos
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      # Built from .env, so no two settings can disagree.
+      DATABASE_URL: postgresql+psycopg://warranty:${POSTGRES_PASSWORD:?}@postgres:5432/warranty
+      APP_BASE_URL: https://${SITE_ADDRESS:?}
+      ALLOWED_ORIGINS: '["https://${SITE_ADDRESS:?}"]'
+      MAIL_FROM: warranty-app@${SITE_ADDRESS:?}
+      # Passed through from .env as they are.
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+    # Healthy once /api/health answers 200 from inside the container (the slim image has no curl).
+    # urlopen raises on the 503 /api/health returns when the database is down, so that fails too.
+    # start_period gives the migrations time to run first.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Caddy, Mailpit and Dozzle ────────────────────────────────────────────────
+
+  # Caddy: HTTPS certificates, the site password, the built app, and /api to the backend.
+  frontend:
+    image: ghcr.io/bingliscodes/warranty-claims-frontend:${IMAGE_TAG:-main}
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+      SITE_USER: ${SITE_USER:?}
+      SITE_PASSWORD_HASH: ${SITE_PASSWORD_HASH:?}
+    volumes:
+      - caddy-data:/data
+      - ./deploy/caddy/site-auth.caddy:/etc/caddy/site-auth.caddy:ro
+    depends_on:
+      - backend
+
+  # Reviewer emails land here: DataPasa blocks outgoing mail. Its SMTP port (1025) stays
+  # unpublished, since only containers send mail.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "127.0.0.1:8025:8025"
+    environment:
+      # Keep messages in a volume, so a reboot doesn't empty the inbox before a demo.
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
+
+  # Every container's logs in a browser.
+  dozzle:
+    image: amir20/dozzle:v11.6.1
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      DOZZLE_NO_ANALYTICS: "true"
+    volumes:
+      # :ro stops Dozzle replacing the socket file, not using it: whoever controls Dozzle controls
+      # Docker, and so the server. That's why it listens on 127.0.0.1 only.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  postgres-data:
+  caddy-data:
+  mailpit-data:

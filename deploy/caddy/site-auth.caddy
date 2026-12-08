@@ -1,0 +1,6 @@
+# The site password (deployment spec §6). Only docker-compose.prod.yml mounts this file, into
+# /etc/caddy/, where the Caddyfile's import picks it up. The username and bcrypt hash come from
+# the server's .env.
+basic_auth {
+	{$SITE_USER} {$SITE_PASSWORD_HASH}
+}
