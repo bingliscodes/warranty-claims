@@ -244,6 +244,7 @@ Carries out spec §8's first step: the tests run on GitHub's runners for every p
 
 **Interfaces:**
 - **Workflow `CI`:** triggers `push` (every branch) and `pull_request`. Top-level `permissions: contents: read`. Each action is referenced by its current major version tag.
+  - **Changed 2026-12-08 (owner's call):** `astral-sh/setup-uv` is pinned to a full version, `@v10.4.2`. Since v8 it publishes no major tags (no `@v10`), so the first run couldn't find it. Its releases are immutable, so that tag always means the same code. `actions/checkout` and `actions/setup-node` keep `@v7`.
 - **Job `backend-tests`** (`ubuntu-24.04`, working directory `backend`):
   - **A `postgres:18` service:** `POSTGRES_USER=warranty`, `POSTGRES_PASSWORD=warranty`, `POSTGRES_DB=warranty_test`, port `5432:5432`, and a `pg_isready` health check. That matches `TEST_DATABASE_URL`'s default in `backend/tests/conftest.py`, so the tests need no extra setting. These are throwaway test credentials, not secrets.
   - **Steps:** `actions/checkout`; `astral-sh/setup-uv` with uv `0.12.19` (the Dockerfile's version); `uv sync --locked`; `uv run ruff check .`; `uv run ruff format --check .`; `uv run pytest`.
