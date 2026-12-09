@@ -1,7 +1,7 @@
 # Warranty Claims App — Demo Deployment Design
 
 **Date:** 2026-12-07
-**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6). Amended on 2026-12-09 with two decisions from the build (§8): the deploy script checks that the `.env` picks the prod Compose file, and the build job pins `actions/checkout` to a commit SHA. Amended again on 2026-12-09 with one decision from the live checks (§6): `/assets/*` skips the site password.
+**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6). Amended on 2026-12-09 with two decisions from the build (§8): the deploy script checks that the `.env` picks the prod Compose file, and the build job pins `actions/checkout` to a commit SHA. Amended again on 2026-12-09 with two decisions from the live checks: `/assets/*` skips the site password (§6), and work reaches `main` by fast-forward from a branch, with no pull requests (§8).
 **Builds on:** the v1 design (`2026-11-19-warranty-claims-design.md`), especially §4 (hosting decisions), §15 (next plan) and §17 (deployment readiness). v1 is merged into `main` (Task 17, `529ede9`).
 
 **How to read this:** unmarked statements are the owner's decisions, made in conversation on 2026-12-07 or earlier in the v1 design. **[Proposal]** marks Claude's calls, which the owner can overrule while reviewing.
@@ -169,6 +169,8 @@ GitHub Actions ──SSH (deploy key, one script only)──▶ deploy script
 5. Remove every image no container is using (`docker image prune -af`), so the 16 GB disk doesn't fill up. Without `-a`, prune removes only untagged images, and each deploy's images are tagged with their SHA, so they would pile up. Older versions stay in `ghcr.io` for rollback.
 
 **Rollback:** run the script by hand with an older SHA, or re-run an older workflow run's deploy job. **A rollback doesn't undo migrations:** the migrations have no tested downgrade path, so rolling back past a migration needs care. For the demo, fix forward.
+
+**How work reaches `main`** (owner's call, 2026-12-09). Work happens on a branch, one per plan. Once the owner approves it, `main` moves by fast-forward (`git merge --ff-only`) and the owner pushes it, which deploys. There are no pull requests for now: the owner reviews every diff locally, and the history stays a straight line. Pull requests, with branch protection on `main`, would fit once someone else reviews the code.
 
 ## 9. Photo storage on R2
 

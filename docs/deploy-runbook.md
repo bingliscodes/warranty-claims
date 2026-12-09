@@ -390,3 +390,85 @@ cd ~ && rm -rf <the temp folder>
 The private key now lives only in GitHub, which never shows a secret again. To replace it, run this section again with a new key: a new `authorized_keys` line and a new `DEPLOY_SSH_KEY`.
 
 The first deploy with a real SHA is the first push of `main`: no images exist before then.
+
+## 9. Day to day
+
+The first deploy went out on 2026-12-09. These are the jobs that come up afterwards.
+
+**Deploying is a push to `main`.** GitHub Actions runs the tests, builds both images, pushes them to `ghcr.io`, and runs `deploy.sh` on the server: about 3 minutes in all. A failed test stops the run, and nothing deploys. Work happens on a branch, and `main` moves by fast-forward once the owner approves:
+
+```sh
+git switch main && git merge --ff-only <branch> && git push origin main && git switch <branch>
+gh run watch                       # or the repo's Actions tab
+```
+
+**Redeploying without a push,** for example after a deploy job failed on something outside the code. Rerun only the deploy job. It uses the images that run already built:
+
+```sh
+gh run view <run-id> --json jobs --jq '.jobs[] | select(.name=="deploy") | .databaseId'   # the job id
+gh run rerun <run-id> --job <job-id>
+```
+
+**A hand deploy or a rollback,** as `<admin>` on the server:
+
+```sh
+sudo -iu deploy /home/deploy/deploy.sh <40-character commit SHA>
+```
+
+- A rollback pulls that commit's images from `ghcr.io` again, because each deploy prunes the old ones. It takes about a minute.
+- **A rollback doesn't undo migrations.** Rolling back past a migration isn't supported: fix forward with a new commit instead.
+- To come back to the latest version, run it again with `main`'s SHA (`git rev-parse origin/main` on the laptop), or rerun the latest deploy job.
+
+**Compose commands on the server** run as `deploy`, in its folder:
+
+```sh
+sudo -iu deploy
+cd /srv/warranty-claims
+docker compose ps                        # five services; backend (healthy)
+docker compose logs backend --since 10m
+```
+
+- `IMAGE_TAG` is set when you log in (§7). After a deploy or a rollback, log in again before running Compose.
+- **Never paste `docker compose config` output anywhere.** It prints every `.env` value.
+
+**After changing `.env`,** rerun the script with the current SHA instead of a bare `docker compose up`. The script checks `COMPOSE_FILE`, starts the right images and waits until the backend is healthy:
+
+```sh
+sudo -iu deploy
+cd /srv/warranty-claims
+/home/deploy/deploy.sh "$(git rev-parse HEAD)"
+```
+
+**Logs and email go through an SSH tunnel.** Dozzle and Mailpit listen only on the server's `127.0.0.1`:
+
+```sh
+ssh -L 8081:127.0.0.1:8081 -L 8025:127.0.0.1:8025 <admin>@<ip>
+```
+
+Then open http://localhost:8081 (Dozzle: every container's logs) and http://localhost:8025 (Mailpit: the reviewer emails). If ssh prints `Address already in use`, something on the laptop already has that port, for example the dev Mailpit. Stop it first, or the page you see is the laptop's own.
+
+**Reboot when the server asks.** Security updates install by themselves but never reboot (§3). When `/var/run/reboot-required` exists (the login message says "System restart required"), run `sudo reboot`. The site comes back by itself within about a minute: Docker starts at boot, and every service has `restart: unless-stopped`. Check with `docker compose ps` as `deploy`.
+
+**Never run `docker compose down -v`.** It deletes the database, Mailpit's inbox and Caddy's certificate, and Let's Encrypt issues at most 5 certificates for the same name per week. A plain `docker compose down` keeps the data, but the site stays down until the next deploy.
+
+**Keep the DataPasa balance above zero** (§1). At $0 the server is suspended, and 24 hours later it's deleted with its disk. Top it up before the calendar reminder runs out.
+
+**`deploy.sh` is a copy.** After changing `deploy/deploy.sh` in the repo, install it again by hand. The push that changes it still runs the old copy.
+
+```sh
+scp deploy/deploy.sh <admin>@<ip>:                                     # on the laptop, from the repo root
+sudo install -o root -g root -m 755 deploy.sh /home/deploy/deploy.sh   # on the server, as <admin>
+rm deploy.sh
+```
+
+**Checking the site from the laptop,** for example after a change to Caddy or the firewall:
+
+```sh
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://warranty.bingliscodes.fyi/   # 308 https://…
+curl -s -o /dev/null -w '%{http_code}\n' https://warranty.bingliscodes.fyi/                  # 401
+curl -s -u <site user> https://warranty.bingliscodes.fyi/api/health                          # asks, then {"status":"ok"}
+for p in 80 22 443 5432 8000 8025 8081; do nc -z -G 3 <ip> $p && echo "$p open" || echo "$p closed"; done
+```
+
+- The loop should print only 22, 80 and 443 as open.
+- On macOS, `-G` limits how long `nc` waits to connect, and `-w` doesn't. Port 80 comes first as a control: if `nc` rejected a flag, every port would print "closed".

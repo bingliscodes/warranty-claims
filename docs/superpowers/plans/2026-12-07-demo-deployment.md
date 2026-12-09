@@ -610,6 +610,7 @@ Carries out spec §10 step 8, §11 and §12, and checks the Review Focus on the 
 
   GitHub may have created the packages as private. Make both public (each package's settings → Change visibility → Public), then rerun the failed job: `gh run rerun <run-id> --failed`.
   Expected: logged out of `ghcr.io`, the laptop can run `docker buildx imagetools inspect ghcr.io/bingliscodes/warranty-claims-backend:main`, and the deploy job goes green.
+  - **Changed 2026-12-09 (found during the build):** not needed. GitHub created both packages as public, probably because the build's `org.opencontainers.image.source` label links them to the public repo. The first deploy pulled them without a login, and an anonymous request for each image's manifest returned 200.
 
 - [ ] **Step 3: Check the site from the laptop**
 
@@ -621,6 +622,7 @@ Carries out spec §10 step 8, §11 and §12, and checks the Review Focus on the 
 
   Run from the laptop: `for p in 22 80 443 1025 5432 8000 8025 8081; do nc -z -w 3 <ip> $p && echo "$p open" || echo "$p closed"; done`
   Expected: 22, 80 and 443 open; the rest closed.
+  - **Changed 2026-12-09 (found during the build):** on macOS, `nc -w` doesn't limit the connection attempt, so each closed port took about a minute. Use `nc -z -G 3`, and keep an open port such as 80 in the list as a control: if `nc` rejected a flag, every port would print "closed". Runbook §9 has the corrected loop.
 
 - [ ] **Step 5: Check R2 with the app's own keys**
 
@@ -644,6 +646,10 @@ Carries out spec §10 step 8, §11 and §12, and checks the Review Focus on the 
      - photos of the owner's own car or anything else, never a customer's.
   2. In Mailpit, through the tunnel: a reviewer email for each claim. Its link opens the claim after the site password.
   3. On the laptop as Reviewer: edit a claim, chat with the tech (reply from the iPhone), and download the photo zip. The zip is complete and named per the convention.
+  - **Changed 2026-12-09 (found during the build):**
+    - **Sign in as a reviewer with an email first,** on the laptop (`reviewer@example.com`). Emails go only to reviewers with an address, and the live database starts empty.
+    - **Chrome on the laptop asked for the site password twice.** It fetched the app's font without the saved password (Review Focus 5). After the fix, the iPhone and Chrome each asked once.
+    - One claim was filed for the checks. The rest of the demo claims can be filed before the demo.
 
 - [ ] **Step 8: Reboot the server (Review Focus 1)**
 
@@ -654,6 +660,7 @@ Carries out spec §10 step 8, §11 and §12, and checks the Review Focus on the 
 
   Commit a test that fails on purpose (for example `assert False` in a new `backend/tests/test_ci_blocks_deploy.py`) to `main`, and the owner pushes it.
   Expected: `backend-tests` is red, `build` and `deploy` are skipped, and the site still runs the previous commit.
+  - **Changed 2026-12-09 (found during the build):** the committed file had a two-space indent, so `ruff format --check` turned `backend-tests` red before pytest ran. It's the same gate: any failed step fails the job. `build` and `deploy` were skipped, and the server stayed on the previous commit.
 
 - [ ] **Step 10: Revert it, deploying while a tech is mid-intake (Review Focus 2 and 4)**
 
@@ -666,6 +673,10 @@ Carries out spec §10 step 8, §11 and §12, and checks the Review Focus on the 
 
   Run: `sudo -iu deploy /home/deploy/deploy.sh <SHA of the commit before the failing test>`
   Expected: exits 0, `docker compose images` shows that SHA's tags, and the site works. Then deploy the current `main` the same way, or rerun the latest deploy job.
+  - **Changed 2026-12-09 (found during the build):**
+    - **Review Focus 2 moved here from Step 10:** the iPhone draft stayed open through this step's rollback, then submitted.
+    - **Review Focus 4 was checked from the laptop** instead of the server's log. The certificate's serial number (`echo | openssl s_client -connect warranty.bingliscodes.fyi:443 -servername warranty.bingliscodes.fyi 2>/dev/null | openssl x509 -noout -serial`) stayed the same across four deploys and a reboot.
+    - **Rolling forward** was a rerun of the last deploy job (`gh run rerun <run-id> --job <job-id>`).
 
 - [ ] **Step 12: Write the docs per Interfaces, the owner reviews them, commit, and the owner pushes**
 
