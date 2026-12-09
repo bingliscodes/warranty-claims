@@ -1,7 +1,7 @@
 # Warranty Claims App — Demo Deployment Design
 
 **Date:** 2026-12-07
-**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6).
+**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6). Amended on 2026-12-09 with two decisions from the build (§8): the deploy script checks that the `.env` picks the prod Compose file, and the build job pins `actions/checkout` to a commit SHA.
 **Builds on:** the v1 design (`2026-11-19-warranty-claims-design.md`), especially §4 (hosting decisions), §15 (next plan) and §17 (deployment readiness). v1 is merged into `main` (Task 17, `529ede9`).
 
 **How to read this:** unmarked statements are the owner's decisions, made in conversation on 2026-12-07 or earlier in the v1 design. **[Proposal]** marks Claude's calls, which the owner can overrule while reviewing.
@@ -150,6 +150,7 @@ GitHub Actions ──SSH (deploy key, one script only)──▶ deploy script
 - **The images are public.** They contain only code that's already public in the repo, and no secrets: all settings come from the server's `.env` at run time. The server then pulls without a registry login. GitHub may create the packages as private on first push; if so, make them public once in their settings.
 - **The SSH step uses plain `ssh` in a `run` step,** so no third-party action ever handles the private key. The secrets are the deploy key, the server's host key, the server address, and nothing else.
 - **Pull requests don't deploy.** Only pushes to `main` trigger the deploy job, and GitHub gives no secrets to workflows run from forks.
+- **The build job pins `actions/checkout` to a full commit SHA** (owner's call, 2026-12-09). That job's token can push the images the server runs. A tag such as `v7` can be moved to other code, and a SHA can't. The test jobs keep `@v7`, because their token can only read.
 
 **The `deploy` user and its key**
 - `deploy` has no password and no sudo. It's in the `docker` group, which it needs to run Compose.
@@ -157,7 +158,7 @@ GitHub Actions ──SSH (deploy key, one script only)──▶ deploy script
 - The owner signs in with their own admin user and key (§10), never as `deploy`.
 
 **The deploy script** (in the repo, copied to `/home/deploy/deploy.sh` during setup [Proposal]):
-1. Check the SHA's shape.
+1. Check the SHA's shape. Then check that the deploy folder's `.env` holds the line `COMPOSE_FILE=docker-compose.prod.yml` (owner's call, 2026-12-09). Without it, Compose falls back to the dev file (§5), whose defaults fill every value, so nothing else would stop that deploy.
 2. In the deploy folder (a clone of the public repo), `git fetch` and check out that SHA, so `docker-compose.prod.yml` matches the images.
 3. `docker compose -f docker-compose.prod.yml pull`, then `up -d`. The backend runs any new migrations as it starts (Task 17's entrypoint).
 4. Wait for the backend to report healthy, and fail (so the workflow fails) if it doesn't within a time limit. How it checks is left to the builder: the site password guards `/api/health` through Caddy.

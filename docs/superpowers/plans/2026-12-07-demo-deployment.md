@@ -55,6 +55,7 @@ The spec leaves these to the builder (§14) or doesn't settle them. The owner ap
    - It takes the SHA from `SSH_ORIGINAL_COMMAND`, or from its first argument for hand runs.
    - It pulls only the two app images. Postgres, Mailpit and Dozzle are pinned, so `up` pulls them only when their tag changes. Docker Hub limits anonymous pulls per hour, and the server pulls anonymously.
    - The installed copy is owned by root, so nothing running as `deploy` can change what the key runs.
+   - **Changed 2026-12-09 (found during the build):** root ownership only stops edits in place. `deploy` owns `/home/deploy`, so it could still swap the file. That adds nothing, because `docker` membership is as good as root. What limits the key is that it can run nothing but the script. The owner kept the script where it is.
 6. **`deploy.sh`'s test is a pytest file in `backend/tests/`**, so `uv run pytest` and CI run it with no extra step.
 7. **The build job uses plain `docker login`, `docker build` and `docker push`.** No third-party actions, and no build cache (about 2–3 minutes per image).
 8. **Mailpit keeps its messages in a volume,** so a reboot doesn't empty the inbox before a demo. Dozzle's anonymous usage analytics are off.
@@ -392,10 +393,12 @@ Carries out spec §8 (building, deploying, the `deploy` user and its key, the de
     6. `docker compose up -d --wait --wait-timeout 180`. The backend migrates as it starts, and `--wait` fails if it isn't healthy within 3 minutes.
     7. `docker image prune -af`. It runs only after a healthy start, so a failed deploy leaves the previous images in place for a fast rollback.
   - Prints a short line per stage for the workflow log, and never a `.env` value (Global Constraints).
+  - **Changed 2026-12-09 (owner's call):** after step 1 (`cd`) and before anything else runs, it refuses unless `.env` holds exactly the line `COMPOSE_FILE=docker-compose.prod.yml`. It prints `deploy: .env must set COMPOSE_FILE=docker-compose.prod.yml` to stderr and exits non-zero. Without that line, Compose falls back to the dev file, whose defaults fill every value, so neither `up` nor Step 7's `config --quiet` would fail. The test file gains `test_refuses_a_server_env_without_the_prod_compose_file`, and `run_deploy` writes a `.env` that passes unless a test says otherwise.
 - **Job `build`:**
   - `needs: [backend-tests, frontend-tests]`, and `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`.
   - `permissions: contents: read, packages: write`, and a matrix over `image: [backend, frontend]`.
   - Steps: checkout; `docker login ghcr.io` with `GITHUB_TOKEN` through `--password-stdin`; `docker build ./<image>`, tagged `ghcr.io/${GITHUB_REPOSITORY}-<image>:${GITHUB_SHA}` and `:main`, with the label `org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}` (it links the package to the repo); `docker push --all-tags`.
+  - **Changed 2026-12-09 (owner's call):** `actions/checkout` is pinned to a full commit SHA, with its version in a comment. This job's token can push the images the server runs, and a tag can be moved to other code. The test jobs keep `@v7`.
 - **Job `deploy`:**
   - `needs: build`, the same `if`, and `concurrency: { group: deploy, cancel-in-progress: false }`.
   - One `run` step, with no checkout. It writes `DEPLOY_SSH_KEY` to a mode-600 file and `DEPLOY_KNOWN_HOSTS` to `~/.ssh/known_hosts`, then runs `ssh -i <key file> -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "deploy@$DEPLOY_HOST" "$GITHUB_SHA"`.

@@ -235,3 +235,158 @@ curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS "$endpoint/warranty-photos/u
 **Clean up:** delete the admin token in the dashboard, and close the terminal. That throws away both variables.
 
 Run this section again, with a new admin token, only if the domain changes.
+
+## 7. The `deploy` user, its folder and the server's `.env`
+
+`deploy` runs Compose on the server, and GitHub's deploy key logs in as it (§8). It has no password and no sudo. It's in the `docker` group, which is as good as root: that's why its key can run only the deploy script.
+
+**As `<admin>`:**
+
+```sh
+id deploy                                  # no such user
+sudo adduser --disabled-password deploy    # Enter through the name questions, then Y
+sudo usermod -aG docker deploy
+```
+
+Check:
+
+```sh
+id deploy               # groups deploy, users and docker; not sudo (adduser adds users by itself)
+getent passwd deploy    # ends in :/bin/bash. sshd runs the forced command through it: never nologin
+sudo passwd -S deploy   # deploy L …: no password can log in
+```
+
+**The folder and the clone:**
+
+```sh
+sudo install -d -o deploy -g deploy -m 755 /srv/warranty-claims
+sudo -iu deploy         # a login shell as deploy
+git clone https://github.com/bingliscodes/warranty-claims.git /srv/warranty-claims
+echo 'export IMAGE_TAG="$(git -C /srv/warranty-claims rev-parse HEAD)"' >> ~/.profile
+exit
+```
+
+- The clone uses HTTPS with no login. The repo is public, so the server only ever reads from GitHub.
+- The `~/.profile` line makes Compose commands typed as `deploy` use the checked-out commit's images, not `:main`. After a rollback, `:main` is newer than what runs. The single quotes store the `$( )` as text, so it runs at each login.
+
+Check, in a new login (a shell reads `~/.profile` only when it starts):
+
+```sh
+sudo -iu deploy
+echo "$IMAGE_TAG"                                 # a 40-character SHA…
+git -C /srv/warranty-claims log -1 --format=%H    # …the same one
+docker ps                                         # an empty table, no "permission denied"
+exit
+```
+
+**The app's R2 token.** In the Cloudflare dashboard, **R2 Object Storage**, **Manage API tokens**, **Create API token**:
+
+- **Name:** `warranty-claims-app`; **Permissions:** Object Read & Write; **Buckets:** `warranty-photos` only; **TTL:** Forever.
+- **No client IP filter.** Phones upload with links signed by this key, so a filter on the server's IP would block them.
+- Leave the page open: the secret is shown only once, and it goes straight into the `.env` below.
+
+**The `.env`.** Choose the site password first and keep it in the password manager. Kim gets it in person or by text, never in git or a log.
+
+```sh
+sudo -iu deploy
+docker run --rm -it caddy:2.11.9-alpine caddy hash-password   # asks twice, prints $2a$14$…
+cd /srv/warranty-claims
+umask 077                                                         # new files: owner-only
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env  # the password goes straight into the file
+nano .env
+```
+
+Add the other seven lines (the eight are in `.env.example`'s "Server only" section):
+
+```
+COMPOSE_FILE=docker-compose.prod.yml
+SITE_ADDRESS=warranty.bingliscodes.fyi
+SITE_USER=<your choice>
+SITE_PASSWORD_HASH='<the hash>'
+S3_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
+S3_ACCESS_KEY_ID=<from the token page>
+S3_SECRET_ACCESS_KEY=<from the token page>
+```
+
+- Keep the single quotes around the hash: it contains `$`, which Compose would read as a variable.
+- Secrets go in through the editor or a `>` redirect, never as a command argument, so they stay out of the shell history and `ps`.
+- Never change `POSTGRES_PASSWORD` afterwards. Postgres reads it only when it first creates the database.
+
+Check (nothing here prints a value):
+
+```sh
+ls -l .env                         # -rw------- 1 deploy deploy … .env
+cut -d= -f1 .env                   # the eight names only
+grep -qxF 'COMPOSE_FILE=docker-compose.prod.yml' .env && echo "guard: ok"   # deploy.sh's own check
+git checkout --quiet --detach origin/deploy
+docker compose config --quiet && echo "config: ok"   # a missing value stops it, naming the variable
+docker compose config --services   # postgres, backend, frontend, mailpit, dozzle: the prod file
+exit
+```
+
+We got a 474-byte `.env` on 2026-12-09: the eight lines add up to exactly that when every value has its full length.
+
+## 8. The deploy key and GitHub's secrets
+
+GitHub's deploy job logs in as `deploy` with a key of its own. The key's `authorized_keys` line runs the deploy script whatever the client asks for (`command=`), and turns off everything else (`restrict`: no terminal, no port forwarding). The script then refuses anything but a 40-character commit SHA.
+
+**On the laptop, in a temp folder outside the repo:**
+
+```sh
+cd "$(mktemp -d)" && pwd          # note the path for the clean-up
+ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f deploy_key   # no passphrase: GitHub can't type one
+scp <repo>/deploy/deploy.sh deploy_key.pub <admin>@<ip>:
+```
+
+**On the server, as `<admin>`, in its home folder:**
+
+```sh
+sudo install -o root -g root -m 755 deploy.sh /home/deploy/deploy.sh
+sudo install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
+printf 'restrict,command="/home/deploy/deploy.sh" %s\n' "$(cat deploy_key.pub)" | sudo tee /home/deploy/.ssh/authorized_keys
+sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+rm deploy.sh deploy_key.pub
+```
+
+- **The script is a copy.** Deploys don't update it: when `deploy/deploy.sh` changes in the repo, copy it over and run the first `install` line again.
+- Owned by root, it can't be edited in place. `deploy` owns the folder around it, so `deploy` could still swap the file, but that adds nothing: `docker` membership is as good as root anyway. What limits the key is that it can run nothing but this script.
+
+Check (home folders are `750` on Ubuntu 24.04, so `<admin>` needs `sudo` to look inside):
+
+```sh
+sudo ls -l /home/deploy/deploy.sh   # -rwxr-xr-x 1 root root …
+sudo ls -la /home/deploy/.ssh       # . is drwx------ and authorized_keys -rw-------, both deploy deploy
+```
+
+**What the key can and can't do,** from the laptop, in the temp folder (`-i deploy_key` is a path from there):
+
+```sh
+ssh-keyscan -t ed25519 <ip> > known_hosts_line
+ssh-keygen -lf known_hosts_line     # the fingerprint in §2
+
+ssh -i deploy_key -o IdentitiesOnly=yes deploy@<ip> not-a-sha; echo "exit: $?"
+# deploy: expected a 40-character commit SHA, then exit: 1
+ssh -i deploy_key -o IdentitiesOnly=yes deploy@<ip>; echo "exit: $?"
+# PTY allocation request failed on channel 0, the same refusal, then exit: 1
+
+ssh -i deploy_key -o IdentitiesOnly=yes -N -L 9999:127.0.0.1:8025 deploy@<ip>   # Terminal 1: waits silently
+curl -s localhost:9999; echo "exit: $?"                                         # Terminal 2: exit: 56
+# Terminal 1 then prints: channel 2: open failed: administratively prohibited: open failed
+```
+
+"Administratively prohibited" means the server refused the forward. "Connection refused" would mean it forwarded and nothing answered.
+
+**GitHub's secrets,** then the clean-up:
+
+```sh
+gh secret set DEPLOY_SSH_KEY -R bingliscodes/warranty-claims < deploy_key
+gh secret set DEPLOY_KNOWN_HOSTS -R bingliscodes/warranty-claims < known_hosts_line
+gh secret set DEPLOY_HOST -R bingliscodes/warranty-claims --body <ip>
+gh secret list -R bingliscodes/warranty-claims   # DEPLOY_HOST, DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY
+cd ~ && rm -rf <the temp folder>
+```
+
+The private key now lives only in GitHub, which never shows a secret again. To replace it, run this section again with a new key: a new `authorized_keys` line and a new `DEPLOY_SSH_KEY`.
+
+The first deploy with a real SHA is the first push of `main`: no images exist before then.

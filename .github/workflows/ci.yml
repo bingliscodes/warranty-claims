@@ -1,5 +1,5 @@
-# Runs the tests on every push and pull request (deployment spec §8). Task 4 adds the build and
-# deploy jobs, which run only on pushes to main.
+# Runs the tests on every push and pull request. On a push to main, it then builds both images and
+# deploys them to the server (deployment spec §8).
 name: CI
 
 on:
@@ -59,3 +59,66 @@ jobs:
       - run: npm ci
       - run: npx tsc -b
       - run: npm test
+
+  # Builds both images and pushes them to GitHub's container registry, tagged with the commit SHA
+  # and with main. Runs only on pushes to main, after both test jobs pass.
+  build:
+    needs: [backend-tests, frontend-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push images to ghcr.io
+    strategy:
+      matrix:
+        image: [backend, frontend]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.image }}
+      CONTEXT: ./${{ matrix.image }}
+    steps:
+      # Pinned to a commit SHA, not a tag: this job's token can push the images the server runs, and
+      # a tag can be moved to other code (deployment spec §8).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing after the checkout needs git, so the token isn't left in .git/config.
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build
+        # The label links the package to this repo on GitHub.
+        run: >-
+          docker build
+          --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          --tag "$IMAGE:$GITHUB_SHA"
+          --tag "$IMAGE:main"
+          "$CONTEXT"
+      - name: Push
+        run: docker push --all-tags "$IMAGE"
+
+  # Tells the server to run this commit's images. The deploy key can run only deploy/deploy.sh.
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # One deploy at a time. A second push waits for the first deploy instead of cancelling it.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      # Plain ssh, so no third-party action handles the key. The secrets reach this step only
+      # through env. ssh exits with deploy.sh's status, so a failed deploy turns the job red.
+      - name: Deploy over SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
