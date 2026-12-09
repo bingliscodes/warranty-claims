@@ -74,6 +74,7 @@ The spec leaves these to the builder (§14) or doesn't settle them. The owner ap
    - Test: Task 4 (`test_a_failed_start_fails_the_deploy_and_keeps_the_old_images`). Checks: Task 5, Steps 9 and 11.
 4. **Redeploys reuse Caddy's certificate** (the `caddy-data` volume), so frequent pushes never hit Let's Encrypt's weekly limit. Check: Task 5, Step 10.
 5. **Two kinds of 401:** Caddy's asks for the site password; the app's (no session) leads to the role picker. The app's 401 carries no `WWW-Authenticate` header, so the browser never asks for the site password a second time. Checks: Task 1, Step 5; Task 5, Step 7 on the iPhone.
+   - **Changed 2026-12-09 (found during the build):** the app's 401 never caused a second prompt, but Chrome's request for the app's font did (Task 5, Step 7, on the laptop). Chrome sends font requests without the saved password. `deploy/caddy/site-auth.caddy` now skips the password for `/assets/*` (spec §6, the owner's call). Check without the password: `/assets/<file>` → 200; `/`, `/favicon.svg` and `/api/health` → 401.
 
 ## Build order and review depth
 

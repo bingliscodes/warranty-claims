@@ -1,7 +1,7 @@
 # Warranty Claims App — Demo Deployment Design
 
 **Date:** 2026-12-07
-**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6). Amended on 2026-12-09 with two decisions from the build (§8): the deploy script checks that the `.env` picks the prod Compose file, and the build job pins `actions/checkout` to a commit SHA.
+**Status:** Approved by the owner on 2026-12-07. Amended on 2026-12-08 with two decisions from the implementation plan (`docs/superpowers/plans/2026-12-07-demo-deployment.md`): the server's `.env` (§7), and no `AAAA` record yet (§10 step 6). Amended on 2026-12-09 with two decisions from the build (§8): the deploy script checks that the `.env` picks the prod Compose file, and the build job pins `actions/checkout` to a commit SHA. Amended again on 2026-12-09 with one decision from the live checks (§6): `/assets/*` skips the site password.
 **Builds on:** the v1 design (`2026-11-19-warranty-claims-design.md`), especially §4 (hosting decisions), §15 (next plan) and §17 (deployment readiness). v1 is merged into `main` (Task 17, `529ede9`).
 
 **How to read this:** unmarked statements are the owner's decisions, made in conversation on 2026-12-07 or earlier in the v1 design. **[Proposal]** marks Claude's calls, which the owner can overrule while reviewing.
@@ -114,7 +114,11 @@ GitHub Actions ──SSH (deploy key, one script only)──▶ deploy script
 
 ## 6. The site password
 
-- Caddy's `basic_auth` guards the whole site, `/api/*` included. The browser asks once and then sends the password with every request, including the app's own API calls.
+- Caddy's `basic_auth` guards the whole site, `/api/*` included, except `/assets/*`. The browser asks once and then sends the password with every request, including the app's own API calls.
+- **Changed 2026-12-09 (owner's call, found on the live site):** `/assets/*`, Vite's build files (JS, CSS and fonts), skips the password.
+  - **Why:** Chrome fetches web fonts without the saved password. The app's font got Caddy's 401, so Chrome asked for the password a second time. Safari didn't.
+  - **Why it's safe:** those files are public anyway, in the repo and in the public frontend image. The pages and `/api/*` still need the password.
+  - **Side effect:** a file that doesn't exist under `/assets/` falls back to `index.html`, like any unknown path, so the app's HTML shell can load without the password. That file is public too, and its API calls still need the password.
 - Photo uploads and downloads go straight to R2, so they're unaffected. Opening the email link from Mailpit asks for the password like any other visit.
 - **The laptop's `app` profile stays password-free,** so the password must not be baked into the Caddyfile that Task 17 copies into the image. [Proposal] The username and bcrypt hash come from the server's `.env` (made with `caddy hash-password`). How the Caddyfile picks them up only on the server, for example an `import` of a file that exists only there or a production Caddyfile mounted by `docker-compose.prod.yml`, is left to the builder. The constraints: the laptop stays password-free, and the routing and caching rules aren't copied into a second file.
 - Bcrypt hashes contain `$`, which Compose treats as a variable in `.env`. Single-quote the value.

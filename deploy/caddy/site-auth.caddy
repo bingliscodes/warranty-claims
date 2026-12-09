@@ -1,6 +1,11 @@
 # The site password (deployment spec §6). Only docker-compose.prod.yml mounts this file, into
 # /etc/caddy/, where the Caddyfile's import picks it up. The username and bcrypt hash come from
 # the server's .env.
-basic_auth {
+#
+# Every path needs it except /assets/*, Vite's build files (JS, CSS, fonts). Those are public
+# anyway, in the repo and the public frontend image. Chrome fetches fonts without the saved
+# password, so guarding them made it ask for the password a second time.
+@needs_password not path /assets/*
+basic_auth @needs_password {
 	{$SITE_USER} {$SITE_PASSWORD_HASH}
 }
