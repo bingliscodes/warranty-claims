@@ -152,8 +152,9 @@ This follows the wireframe's two intake phases.
    - Damage photos, each with a required description picked from a searchable dropdown of damage labels (wireframe v3; owner's decision, 2026-11-23).
      - The API rejects any description that isn't on the list. There is no "Other" choice.
      - The list lives in the backend code, and the phone gets it from `GET /api/options`.
-     - **The real list** (owner, 2026-12-02; it replaced the placeholder `Wheel RF`, `Wheel LF`, `Wheel LR`, `Wheel RR`): `Hood`, `Roof`, `Roof Rails`, `Front Fender(s)`, `Rear Quarter(s)`, `Front Door(s)`, `Rear Door(s)`, `Door Edges`, `Tailgate/Liftgate/Decklid`, `Truck Bedside(s)`, `Cab Corners (Trucks)`, `Rocker Panel`.
+     - **The real list** (owner, 2026-12-02; it replaced the placeholder `Wheel RF`, `Wheel LF`, `Wheel LR`, `Wheel RR`): `Hood`, `Roof`, `Roof Rails`, `Front Fender(s)`, `Rear Quarter(s)`, `Front Door(s)`, `Rear Door(s)`, `Door Edges`, `Tailgate/Liftgate/Decklid`, `Truck Bedside(s)`, `Cab Corners (Trucks)`, `Rocker Panel`. **Added 2026-12-17 (owner):** `Wheel Cosmetic/Curb Rash`, `Wheel Bent`, `Wheel Remanufacturing`, `Windshield`, `Interior`.
      - **One label covers tailgate, liftgate and decklid** (owner's decision, 2026-12-02), to keep the dropdown short. It's spelled `Decklid`, the usual one-word form, so its filename follows the same rule as every other label (§12).
+     - **The wheel labels have no dash** (owner's decision, 2026-12-17): `Wheel Bent`, not `Wheel - Bent`. A label can't hold a `-` (§12).
    - The optional mileage photo with the mileage field.
 
 **Getting there:** a "New claim" link in the nav bar, shown only to techs (owner's decision, 2026-11-30). A reviewer who opens `/intake` is sent to the claims list. The claims list (Task 15) may add a button too.
@@ -328,6 +329,7 @@ The screens follow the wireframe's Review layout.
     - **Anything in parentheses is dropped,** since Kim likely doesn't need it: "Front Fender(s)" → `Front.Fender`, "Cab Corners (Trucks)" → `Cab.Corners`.
     - **A `/` becomes `_`:** "Tailgate/Liftgate/Decklid" → `Tailgate_Liftgate_Decklid`.
     - **Spaces become dots,** as before: "Roof Rails" → `Roof.Rails`.
+    - **A label can't hold a `-`** (owner's decision, 2026-12-17). It could be read as the `-2` suffix for repeated labels (below): "Wheel - Bent" would export as `Wheel.-.Bent`. A test checks that every label's filename part is only letters, digits and `_`, joined by single dots, so a new label that breaks this fails CI.
     - Filename length isn't a concern: the longest label part is 25 characters, and a whole name stays far below the usual 255-character limit.
     - Retired labels on older claims still export by the same rule: "Wheel RF" → `Wheel.RF`.
   - Repeated labels get `-2`, `-3`: three `Roof Rails` photos export as `Roof.Rails`, `Roof.Rails-2` and `Roof.Rails-3`.
