@@ -20,6 +20,11 @@ DamageLabel = Literal[
     "Truck Bedside(s)",
     "Cab Corners (Trucks)",
     "Rocker Panel",
+    "Wheel Cosmetic/Curb Rash",
+    "Wheel Bent",
+    "Wheel Remanufacturing",
+    "Windshield",
+    "Interior",
 ]
 
 
